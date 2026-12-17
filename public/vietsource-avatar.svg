@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="avatarBg" cx="35%" cy="25%" r="75%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F0F7FF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0F294A"/>
+    </linearGradient>
+    <linearGradient id="vsBlueAv" x1="110" y1="120" x2="400" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0F294A"/>
+    </linearGradient>
+    <linearGradient id="vsAzureAv" x1="110" y1="210" x2="420" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="248" fill="url(#avatarBg)"/>
+  <circle cx="256" cy="256" r="236" stroke="url(#ringGrad)" stroke-width="14"/>
+  <circle cx="256" cy="256" r="218" stroke="#FFFFFF" stroke-width="6"/>
+  <!-- Globe Meridian Arc -->
+  <path d="M174 196C190 148 222 124 256 124C290 124 322 148 338 196" stroke="#38BDF8" stroke-width="16" stroke-linecap="round"/>
+  <path d="M256 124V242" stroke="#38BDF8" stroke-width="14" stroke-linecap="round"/>
+  <path d="M200 164C220 174 238 178 256 178C274 178 292 174 312 164" stroke="#38BDF8" stroke-width="12" stroke-linecap="round"/>
+  <!-- Architectural V -->
+  <path d="M116 164H178L256 322L334 164H396L274 398C266 412 246 412 238 398L116 164Z" fill="url(#vsBlueAv)"/>
+  <!-- Dynamic Ocean Trade Wave -->
+  <path d="M98 270C152 228 208 232 266 266C312 292 356 284 374 256C360 234 330 232 314 246C338 206 396 214 408 260C418 308 360 348 286 330C216 312 160 256 98 270Z" fill="url(#vsAzureAv)" stroke="#FFFFFF" stroke-width="11" stroke-linejoin="round"/>
+</svg>

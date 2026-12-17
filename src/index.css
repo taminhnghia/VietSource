@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Bright Luxury 3-Tone Export Palette (60 / 30 / 10) */
+    --tone-canvas: #F8FAFC;       /* Tone 1 (60%): Crisp Pearl Mist & Pure White */
+    --tone-surface: #FFFFFF;
+    --tone-border: #E2E8F0;
+    --tone-sapphire: #0F294A;     /* Tone 2 (30%): Royal Maritime Sapphire */
+    --tone-sapphire-soft: #EFF6FF;
+    --tone-ink: #0F294A;
+    --tone-royal: #1D4ED8;        /* Tone 3 (10%): Luminous Royal Cobalt / Azure */
+    --tone-royal-hover: #1E40AF;
+    --tone-azure: #0284C7;
+    --tone-azure-soft: #F0F9FF;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--tone-canvas);
+    color: var(--tone-ink);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  header,
+  nav,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background-color: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,183 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  User,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, googleProvider } from '../lib/firebase';
+import { clampString, handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { UserProfile } from '../types';
+
+interface AuthContextValue {
+  user: User | null;
+  profile: UserProfile | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  signInWithGoogle: () => Promise<void>;
+  signOut: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  updateOwnProfile: (patch: {
+    displayName: string;
+    companyName: string;
+    country: string;
+    phone: string;
+    supplierId?: string;
+  }) => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdminGrant, setIsAdminGrant] = useState(false);
+
+  const loadOrCreateProfile = async (firebaseUser: User) => {
+    const userPath = `users/${firebaseUser.uid}`;
+    const isBootstrapped =
+      firebaseUser.emailVerified && firebaseUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
+
+    try {
+      const userRef = doc(db, 'users', firebaseUser.uid);
+      const snap = await getDoc(userRef);
+
+      if (snap.exists()) {
+        const data = snap.data() as UserProfile;
+        setProfile(data);
+      } else {
+        const initialProfile: UserProfile = {
+          uid: firebaseUser.uid,
+          displayName: clampString(firebaseUser.displayName || 'Global Trade Member', 120),
+          email: clampString(firebaseUser.email || '', 180),
+          companyName: '',
+          country: 'Vietnam',
+          phone: '',
+          role: isBootstrapped ? 'admin' : 'buyer',
+          supplierId: '',
+        };
+        await setDoc(userRef, {
+          ...initialProfile,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setProfile(initialProfile);
+      }
+
+      if (isBootstrapped) {
+        setIsAdminGrant(true);
+      } else {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+          setIsAdminGrant(adminSnap.exists());
+        } catch {
+          setIsAdminGrant(false);
+        }
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, userPath);
+    }
+  };
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      if (firebaseUser) {
+        try {
+          await loadOrCreateProfile(firebaseUser);
+        } catch (err) {
+          console.error('Failed to sync profile:', err);
+        }
+      } else {
+        setProfile(null);
+        setIsAdminGrant(false);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const signInWithGoogle = async () => {
+    await signInWithPopup(auth, googleProvider);
+  };
+
+  const signOut = async () => {
+    await firebaseSignOut(auth);
+    setProfile(null);
+    setIsAdminGrant(false);
+  };
+
+  const refreshProfile = async () => {
+    if (auth.currentUser) {
+      await loadOrCreateProfile(auth.currentUser);
+    }
+  };
+
+  const updateOwnProfile = async (patch: {
+    displayName: string;
+    companyName: string;
+    country: string;
+    phone: string;
+    supplierId?: string;
+  }) => {
+    if (!auth.currentUser || !profile) return;
+    const userPath = `users/${auth.currentUser.uid}`;
+    try {
+      const nextPayload = {
+        displayName: clampString(patch.displayName || profile.displayName, 120),
+        companyName: clampString(patch.companyName, 160),
+        country: clampString(patch.country, 80),
+        phone: clampString(patch.phone, 40),
+        supplierId: clampString(patch.supplierId ?? profile.supplierId, 128),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'users', auth.currentUser.uid), nextPayload);
+      setProfile({
+        ...profile,
+        displayName: nextPayload.displayName,
+        companyName: nextPayload.companyName,
+        country: nextPayload.country,
+        phone: nextPayload.phone,
+        supplierId: nextPayload.supplierId,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, userPath);
+    }
+  };
+
+  const isAdmin =
+    Boolean(user?.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL) ||
+    isAdminGrant ||
+    profile?.role === 'admin';
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        profile,
+        authReady,
+        isAdmin,
+        signInWithGoogle,
+        signOut,
+        refreshProfile,
+        updateOwnProfile,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

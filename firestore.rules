@@ -1,0 +1,1821 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'roarcoffee.vn@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['agri_coffee', 'wood_furniture', 'garment_textile', 'cnc_electronics', 'ceramics_craft', 'packaging_logistics'];
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 80));
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'companyName', 'country', 'phone', 'role', 'supplierId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'companyName', 'country', 'phone', 'role', 'supplierId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 180
+        && data.companyName is string && data.companyName.size() <= 160
+        && data.country is string && data.country.size() <= 80
+        && data.phone is string && data.phone.size() <= 40
+        && data.role in ['buyer', 'supplier_admin', 'admin']
+        && data.supplierId is string && data.supplierId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'companyName', 'province', 'industrialZone', 'mainCategory',
+          'exportPorts', 'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished',
+          'employeeRange', 'annualExportUsd', 'responseRatePct', 'status', 'tier',
+          'description', 'coverImage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'companyName', 'province', 'industrialZone', 'mainCategory',
+          'exportPorts', 'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished',
+          'employeeRange', 'annualExportUsd', 'responseRatePct', 'status', 'tier',
+          'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 160
+        && data.province is string && data.province.size() >= 2 && data.province.size() <= 80
+        && data.industrialZone is string && data.industrialZone.size() <= 140
+        && isValidCategory(data.mainCategory)
+        && isValidStringList(data.exportPorts, 5)
+        && isValidStringList(data.certifications, 8)
+        && data.oemOdm is bool
+        && data.retailEnabled is bool
+        && data.yearEstablished is number && data.yearEstablished >= 1950 && data.yearEstablished <= 2030
+        && data.employeeRange is string && data.employeeRange.size() <= 60
+        && data.annualExportUsd is string && data.annualExportUsd.size() <= 60
+        && data.responseRatePct is number && data.responseRatePct >= 0 && data.responseRatePct <= 100
+        && data.status in ['pending_verification', 'verified', 'suspended']
+        && data.tier in ['standard', 'verified_factory', 'gold_exporter']
+        && data.description is string && data.description.size() <= 1200
+        && data.coverImage is string && data.coverImage.size() <= 300
+        && (!('themePreset' in data) || data.themePreset in ['navy_export', 'terracotta_craft', 'forest_eco', 'graphite_cnc', 'crimson_heritage'])
+        && (!('layoutStyle' in data) || data.layoutStyle in ['industrial', 'showcase', 'minimal'])
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierStaff(data) {
+      return data.keys().hasAll([
+          'id', 'supplierId', 'ownerUid', 'staffName', 'staffEmail', 'departmentRole', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'supplierId', 'ownerUid', 'staffName', 'staffEmail', 'departmentRole', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.supplierId)
+        && isValidId(data.ownerUid)
+        && data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 120
+        && data.staffEmail is string && data.staffEmail.size() >= 3 && data.staffEmail.size() <= 180
+        && data.departmentRole in ['sales_export', 'finance_escrow', 'warehouse_ops', 'store_manager']
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'supplierProvince', 'title',
+          'category', 'channel', 'moq', 'unit', 'fobPriceMinUsd', 'fobPriceMaxUsd',
+          'retailPriceUsd', 'tier1Qty', 'tier1PriceUsd', 'tier2Qty', 'tier2PriceUsd',
+          'tier3Qty', 'tier3PriceUsd', 'stockQty', 'leadTimeDays', 'fobPort', 'hsCode',
+          'oemAvailable', 'sampleAvailable', 'samplePriceUsd', 'certifications',
+          'specsSummary', 'imageUrl', 'status', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'supplierProvince', 'title',
+          'category', 'channel', 'moq', 'unit', 'fobPriceMinUsd', 'fobPriceMaxUsd',
+          'retailPriceUsd', 'tier1Qty', 'tier1PriceUsd', 'tier2Qty', 'tier2PriceUsd',
+          'tier3Qty', 'tier3PriceUsd', 'stockQty', 'leadTimeDays', 'fobPort', 'hsCode',
+          'oemAvailable', 'sampleAvailable', 'samplePriceUsd', 'certifications',
+          'specsSummary', 'imageUrl', 'status', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.supplierProvince is string && data.supplierProvince.size() <= 80
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && isValidCategory(data.category)
+        && data.channel in ['b2b', 'retail', 'both']
+        && data.moq is number && data.moq >= 1 && data.moq <= 1000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.fobPriceMinUsd is number && data.fobPriceMinUsd >= 0 && data.fobPriceMinUsd <= 1000000
+        && data.fobPriceMaxUsd is number && data.fobPriceMaxUsd >= data.fobPriceMinUsd && data.fobPriceMaxUsd <= 1000000
+        && data.retailPriceUsd is number && data.retailPriceUsd >= 0 && data.retailPriceUsd <= 1000000
+        && data.tier1Qty is number && data.tier1Qty >= 1
+        && data.tier1PriceUsd is number && data.tier1PriceUsd >= 0
+        && data.tier2Qty is number && data.tier2Qty >= data.tier1Qty
+        && data.tier2PriceUsd is number && data.tier2PriceUsd >= 0
+        && data.tier3Qty is number && data.tier3Qty >= data.tier2Qty
+        && data.tier3PriceUsd is number && data.tier3PriceUsd >= 0
+        && data.stockQty is number && data.stockQty >= 0 && data.stockQty <= 10000000
+        && data.leadTimeDays is number && data.leadTimeDays >= 1 && data.leadTimeDays <= 365
+        && data.fobPort is string && data.fobPort.size() <= 80
+        && data.hsCode is string && data.hsCode.size() <= 30
+        && data.oemAvailable is bool
+        && data.sampleAvailable is bool
+        && data.samplePriceUsd is number && data.samplePriceUsd >= 0 && data.samplePriceUsd <= 100000
+        && isValidStringList(data.certifications, 8)
+        && data.specsSummary is string && data.specsSummary.size() <= 800
+        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.status in ['active', 'paused', 'pending_review']
+        && data.featured is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRfq(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'title', 'category',
+          'targetQty', 'unit', 'targetPriceUsd', 'incoterm', 'destinationPort',
+          'details', 'status', 'quoteCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'title', 'category',
+          'targetQty', 'unit', 'targetPriceUsd', 'incoterm', 'destinationPort',
+          'details', 'status', 'quoteCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.buyerCountry is string && data.buyerCountry.size() >= 1 && data.buyerCountry.size() <= 80
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && isValidCategory(data.category)
+        && data.targetQty is number && data.targetQty >= 1 && data.targetQty <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.targetPriceUsd is number && data.targetPriceUsd >= 0 && data.targetPriceUsd <= 1000000
+        && data.incoterm in ['FOB', 'CIF', 'DDP', 'EXW']
+        && data.destinationPort is string && data.destinationPort.size() <= 120
+        && data.details is string && data.details.size() <= 1200
+        && data.status in ['open', 'awarded', 'closed']
+        && data.quoteCount is number && data.quoteCount >= 0 && data.quoteCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRfqQuote(data) {
+      return data.keys().hasAll([
+          'id', 'rfqId', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'unitPriceUsd', 'moq', 'leadTimeDays', 'incoterm', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'rfqId', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'unitPriceUsd', 'moq', 'leadTimeDays', 'incoterm', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.rfqId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.unitPriceUsd is number && data.unitPriceUsd >= 0 && data.unitPriceUsd <= 1000000
+        && data.moq is number && data.moq >= 1 && data.moq <= 1000000
+        && data.leadTimeDays is number && data.leadTimeDays >= 1 && data.leadTimeDays <= 365
+        && data.incoterm in ['FOB', 'CIF', 'DDP', 'EXW']
+        && data.notes is string && data.notes.size() <= 800
+        && data.status in ['submitted', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'orderCode', 'orderType', 'buyerUid', 'buyerName', 'buyerCountry',
+          'shippingAddress', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'productId', 'productTitle', 'quantity', 'unitPriceUsd', 'freightUsd',
+          'escrowFeeUsd', 'totalUsd', 'incoterm', 'status', 'escrowStatus',
+          'trackingNumber', 'disputeReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderCode', 'orderType', 'paymentPlan', 'settlementMethod', 'fxLockedCurrency',
+          'fxLockedRate', 'tradeDocs', 'depositPaidUsd', 'balancePaidUsd', 'sampleCreditDeductedUsd', 'creditDueDate',
+          'buyerUid', 'buyerName', 'buyerCountry', 'shippingAddress', 'supplierId',
+          'supplierOwnerUid', 'supplierName', 'productId', 'productTitle', 'quantity',
+          'unitPriceUsd', 'freightUsd', 'escrowFeeUsd', 'totalUsd', 'incoterm', 'status',
+          'escrowStatus', 'trackingNumber', 'disputeReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 40
+        && data.orderType in ['b2b_wholesale', 'retail_express', 'sample']
+        && (!('paymentPlan' in data) || data.paymentPlan in ['full_100', 'split_30_70'])
+        && (!('settlementMethod' in data) || data.settlementMethod in ['escrow_vault', 'escrow_30_70', 'lc_sight', 'net_30', 'net_60'])
+        && (!('fxLockedCurrency' in data) || data.fxLockedCurrency in ['USD', 'VND', 'EUR', 'CNY', 'JPY', 'KRW'])
+        && (!('fxLockedRate' in data) || (data.fxLockedRate is number && data.fxLockedRate > 0 && data.fxLockedRate <= 1000000))
+        && (!('tradeDocs' in data) || isValidStringList(data.tradeDocs, 8))
+        && (!('depositPaidUsd' in data) || (data.depositPaidUsd is number && data.depositPaidUsd >= 0 && data.depositPaidUsd <= 100000000))
+        && (!('balancePaidUsd' in data) || (data.balancePaidUsd is number && data.balancePaidUsd >= 0 && data.balancePaidUsd <= 100000000))
+        && (!('sampleCreditDeductedUsd' in data) || (data.sampleCreditDeductedUsd is number && data.sampleCreditDeductedUsd >= 0 && data.sampleCreditDeductedUsd <= 100000))
+        && (!('creditDueDate' in data) || (data.creditDueDate is string && data.creditDueDate.size() <= 40))
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.buyerCountry is string && data.buyerCountry.size() >= 1 && data.buyerCountry.size() <= 80
+        && data.shippingAddress is string && data.shippingAddress.size() >= 3 && data.shippingAddress.size() <= 300
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 180
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 10000000
+        && data.unitPriceUsd is number && data.unitPriceUsd >= 0 && data.unitPriceUsd <= 1000000
+        && data.freightUsd is number && data.freightUsd >= 0 && data.freightUsd <= 500000
+        && data.escrowFeeUsd is number && data.escrowFeeUsd >= 0 && data.escrowFeeUsd <= 500000
+        && data.totalUsd is number && data.totalUsd >= 0 && data.totalUsd <= 100000000
+        && data.incoterm in ['FOB', 'CIF', 'DDP', 'EXW', 'AIR_EXPRESS']
+        && data.status in ['pending_deposit', 'escrow_funded', 'in_production', 'shipped', 'completed', 'disputed', 'refunded']
+        && data.escrowStatus in ['awaiting_funds', 'partial_30_held', 'held_in_vault', 'released_to_supplier', 'dispute_hold', 'refunded_to_buyer']
+        && data.trackingNumber is string && data.trackingNumber.size() <= 100
+        && data.disputeReason is string && data.disputeReason.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQcInspection(data) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'orderCode', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'agency', 'inspectionType', 'scheduledDate', 'feeUsd', 'status',
+          'reportRef', 'defectSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'orderCode', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'agency', 'inspectionType', 'scheduledDate', 'feeUsd', 'status',
+          'reportRef', 'defectSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 40
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.agency in ['SGS Việt Nam', 'Intertek Việt Nam', 'TÜV Rheinland', 'Bureau Veritas', 'Vinacontrol']
+        && data.inspectionType in ['psi_aql_25', 'loading_supervision', 'during_production']
+        && data.scheduledDate is string && data.scheduledDate.size() >= 4 && data.scheduledDate.size() <= 40
+        && data.feeUsd is number && data.feeUsd >= 0 && data.feeUsd <= 50000
+        && data.status in ['booked', 'passed', 'action_required']
+        && data.reportRef is string && data.reportRef.size() <= 120
+        && data.defectSummary is string && data.defectSummary.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'productId', 'productTitle', 'subject', 'message', 'supplierReply', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'productId', 'productTitle', 'subject', 'message', 'supplierReply', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.productId is string && data.productId.size() <= 128
+        && data.productTitle is string && data.productTitle.size() <= 180
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 180
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 1200
+        && data.supplierReply is string && data.supplierReply.size() <= 1200
+        && data.status in ['open', 'replied', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiryMessage(data) {
+      return data.keys().hasAll([
+          'id', 'inquiryId', 'senderUid', 'senderName', 'senderRole', 'body', 'offerUnitPriceUsd', 'offerQty', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'inquiryId', 'senderUid', 'senderName', 'senderRole', 'body', 'offerUnitPriceUsd', 'offerQty', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.inquiryId)
+        && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.senderRole in ['buyer', 'supplier', 'admin']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
+        && data.offerUnitPriceUsd is number && data.offerUnitPriceUsd >= 0 && data.offerUnitPriceUsd <= 1000000
+        && data.offerQty is number && data.offerQty >= 0 && data.offerQty <= 10000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFactoryTour(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'preferredDate', 'preferredSlot', 'focusArea', 'notes',
+          'meetingCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'preferredDate', 'preferredSlot', 'focusArea', 'notes',
+          'meetingCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.buyerCountry is string && data.buyerCountry.size() >= 1 && data.buyerCountry.size() <= 80
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.preferredDate is string && data.preferredDate.size() >= 4 && data.preferredDate.size() <= 40
+        && data.preferredSlot is string && data.preferredSlot.size() >= 2 && data.preferredSlot.size() <= 60
+        && data.focusArea in ['production_line', 'qc_lab', 'container_loading', 'sample_showroom']
+        && data.notes is string && data.notes.size() <= 600
+        && data.meetingCode is string && data.meetingCode.size() <= 160
+        && data.status in ['requested', 'confirmed', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupBuy(data) {
+      return data.keys().hasAll([
+          'id', 'creatorUid', 'productId', 'productTitle', 'supplierId', 'supplierName',
+          'imageUrl', 'targetMoq', 'pledgedQty', 'participantCount', 'unit',
+          'retailPriceUsd', 'groupPriceUsd', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'creatorUid', 'productId', 'productTitle', 'supplierId', 'supplierName',
+          'imageUrl', 'targetMoq', 'pledgedQty', 'participantCount', 'unit',
+          'retailPriceUsd', 'groupPriceUsd', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.creatorUid)
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 180
+        && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.targetMoq is number && data.targetMoq >= 2 && data.targetMoq <= 1000000
+        && data.pledgedQty is number && data.pledgedQty >= 1 && data.pledgedQty <= 10000000
+        && data.participantCount is number && data.participantCount >= 1 && data.participantCount <= 100000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.retailPriceUsd is number && data.retailPriceUsd >= 0 && data.retailPriceUsd <= 1000000
+        && data.groupPriceUsd is number && data.groupPriceUsd >= 0 && data.groupPriceUsd <= data.retailPriceUsd
+        && data.status in ['open', 'moq_reached', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDropshipListing(data) {
+      return data.keys().hasAll([
+          'id', 'resellerUid', 'productId', 'productTitle', 'supplierName', 'imageUrl',
+          'factoryCostUsd', 'markupPct', 'resellPriceUsd', 'storeChannel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'resellerUid', 'productId', 'productTitle', 'supplierName', 'imageUrl',
+          'factoryCostUsd', 'markupPct', 'resellPriceUsd', 'storeChannel', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.resellerUid)
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 180
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.factoryCostUsd is number && data.factoryCostUsd >= 0 && data.factoryCostUsd <= 1000000
+        && data.markupPct is number && data.markupPct >= 0 && data.markupPct <= 500
+        && data.resellPriceUsd is number && data.resellPriceUsd >= data.factoryCostUsd && data.resellPriceUsd <= 5000000
+        && data.storeChannel in ['Shopify', 'WooCommerce', 'Amazon', 'TikTok Shop']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreditLine(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'companyName', 'country', 'taxId', 'annualImportUsd',
+          'requestedLimitUsd', 'approvedLimitUsd', 'usedLimitUsd', 'termDays', 'status',
+          'reviewNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'companyName', 'country', 'taxId', 'annualImportUsd',
+          'requestedLimitUsd', 'approvedLimitUsd', 'usedLimitUsd', 'termDays', 'status',
+          'reviewNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 160
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.taxId is string && data.taxId.size() >= 3 && data.taxId.size() <= 60
+        && data.annualImportUsd is string && data.annualImportUsd.size() <= 60
+        && data.requestedLimitUsd is number && data.requestedLimitUsd >= 1000 && data.requestedLimitUsd <= 5000000
+        && data.approvedLimitUsd is number && data.approvedLimitUsd >= 0 && data.approvedLimitUsd <= 5000000
+        && data.usedLimitUsd is number && data.usedLimitUsd >= 0 && data.usedLimitUsd <= 5000000
+        && data.termDays in [30, 60]
+        && data.status in ['pending', 'approved', 'rejected', 'suspended']
+        && data.reviewNotes is string && data.reviewNotes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierWatchlist(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'supplierId', 'supplierName', 'supplierProvince', 'mainCategory',
+          'tag', 'privateNotes', 'priceAlertEnabled', 'targetFobUsd', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'supplierId', 'supplierName', 'supplierProvince', 'mainCategory',
+          'tag', 'privateNotes', 'priceAlertEnabled', 'targetFobUsd', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.supplierProvince is string && data.supplierProvince.size() <= 80
+        && isValidCategory(data.mainCategory)
+        && data.tag in ['priority', 'evaluating', 'strategic_partner', 'price_watch']
+        && data.privateNotes is string && data.privateNotes.size() <= 600
+        && data.priceAlertEnabled is bool
+        && data.targetFobUsd is number && data.targetFobUsd >= 0 && data.targetFobUsd <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRfqMatch(data) {
+      return data.keys().hasAll([
+          'id', 'rfqId', 'rfqTitle', 'rfqCategory', 'buyerUid', 'buyerName', 'buyerCountry',
+          'targetQty', 'unit', 'targetPriceUsd', 'incoterm', 'destinationPort',
+          'supplierId', 'supplierOwnerUid', 'supplierName', 'matchScore', 'matchReasons',
+          'status', 'isRead', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'rfqId', 'rfqTitle', 'rfqCategory', 'buyerUid', 'buyerName', 'buyerCountry',
+          'targetQty', 'unit', 'targetPriceUsd', 'incoterm', 'destinationPort',
+          'supplierId', 'supplierOwnerUid', 'supplierName', 'matchScore', 'matchReasons',
+          'status', 'isRead', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.rfqId)
+        && data.rfqTitle is string && data.rfqTitle.size() >= 2 && data.rfqTitle.size() <= 200
+        && isValidCategory(data.rfqCategory)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.buyerCountry is string && data.buyerCountry.size() >= 1 && data.buyerCountry.size() <= 80
+        && data.targetQty is number && data.targetQty >= 1 && data.targetQty <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.targetPriceUsd is number && data.targetPriceUsd >= 0 && data.targetPriceUsd <= 1000000
+        && isValidIncoterm(data.incoterm)
+        && data.destinationPort is string && data.destinationPort.size() <= 120
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.matchScore is number && data.matchScore >= 0 && data.matchScore <= 100
+        && data.matchReasons is list && data.matchReasons.size() <= 8
+        && data.status in ['pushed', 'viewed', 'quoted', 'dismissed']
+        && data.isRead is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReverseAuction(data) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'title', 'category', 'targetQty',
+          'unit', 'incoterm', 'destinationPort', 'startCeilingUsd', 'currentBestUsd',
+          'leadingSupplierId', 'leadingSupplierOwnerUid', 'leadingSupplierName',
+          'bidCount', 'endsAtMs', 'status', 'specsSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'buyerCountry', 'title', 'category', 'targetQty',
+          'unit', 'incoterm', 'destinationPort', 'startCeilingUsd', 'currentBestUsd',
+          'leadingSupplierId', 'leadingSupplierOwnerUid', 'leadingSupplierName',
+          'bidCount', 'endsAtMs', 'status', 'specsSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.buyerCountry is string && data.buyerCountry.size() >= 1 && data.buyerCountry.size() <= 80
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && isValidCategory(data.category)
+        && data.targetQty is number && data.targetQty >= 1 && data.targetQty <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && isValidIncoterm(data.incoterm)
+        && data.destinationPort is string && data.destinationPort.size() <= 120
+        && data.startCeilingUsd is number && data.startCeilingUsd > 0 && data.startCeilingUsd <= 1000000
+        && data.currentBestUsd is number && data.currentBestUsd > 0 && data.currentBestUsd <= data.startCeilingUsd
+        && data.leadingSupplierId is string && data.leadingSupplierId.size() <= 128
+        && data.leadingSupplierOwnerUid is string && data.leadingSupplierOwnerUid.size() <= 128
+        && data.leadingSupplierName is string && data.leadingSupplierName.size() <= 160
+        && data.bidCount is number && data.bidCount >= 0 && data.bidCount <= 10000
+        && data.endsAtMs is number && data.endsAtMs > 0
+        && data.status in ['live', 'awarded', 'closed']
+        && data.specsSummary is string && data.specsSummary.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReverseAuctionBid(data) {
+      return data.keys().hasAll([
+          'id', 'auctionId', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'bidPriceUsd', 'leadTimeDays', 'notes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'auctionId', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'bidPriceUsd', 'leadTimeDays', 'notes', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.auctionId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.bidPriceUsd is number && data.bidPriceUsd > 0 && data.bidPriceUsd <= 1000000
+        && data.leadTimeDays is number && data.leadTimeDays >= 1 && data.leadTimeDays <= 365
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLclPool(data) {
+      return data.keys().hasAll([
+          'id', 'creatorUid', 'originPort', 'destinationPort', 'destinationRegion',
+          'containerType', 'capacityCbm', 'bookedCbm', 'participantCount',
+          'soloRatePerCbmUsd', 'sharedRatePerCbmUsd', 'departureDate', 'transitDays',
+          'vesselName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'creatorUid', 'originPort', 'destinationPort', 'destinationRegion',
+          'containerType', 'capacityCbm', 'bookedCbm', 'participantCount',
+          'soloRatePerCbmUsd', 'sharedRatePerCbmUsd', 'departureDate', 'transitDays',
+          'vesselName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.creatorUid)
+        && data.originPort is string && data.originPort.size() >= 2 && data.originPort.size() <= 120
+        && data.destinationPort is string && data.destinationPort.size() >= 2 && data.destinationPort.size() <= 120
+        && data.destinationRegion is string && data.destinationRegion.size() >= 2 && data.destinationRegion.size() <= 80
+        && data.containerType in ['20GP', '40HC']
+        && data.capacityCbm is number && data.capacityCbm >= 10 && data.capacityCbm <= 80
+        && data.bookedCbm is number && data.bookedCbm >= 0 && data.bookedCbm <= data.capacityCbm
+        && data.participantCount is number && data.participantCount >= 1 && data.participantCount <= 500
+        && data.soloRatePerCbmUsd is number && data.soloRatePerCbmUsd > 0 && data.soloRatePerCbmUsd <= 10000
+        && data.sharedRatePerCbmUsd is number && data.sharedRatePerCbmUsd > 0 && data.sharedRatePerCbmUsd <= data.soloRatePerCbmUsd
+        && data.departureDate is string && data.departureDate.size() >= 4 && data.departureDate.size() <= 40
+        && data.transitDays is number && data.transitDays >= 1 && data.transitDays <= 120
+        && data.vesselName is string && data.vesselName.size() >= 2 && data.vesselName.size() <= 120
+        && data.status in ['open', 'filling_fast', 'sealed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLclBooking(data) {
+      return data.keys().hasAll([
+          'id', 'poolId', 'buyerUid', 'buyerName', 'cargoSummary', 'hsCode',
+          'cbm', 'estimatedFreightUsd', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'poolId', 'buyerUid', 'buyerName', 'cargoSummary', 'hsCode',
+          'cbm', 'estimatedFreightUsd', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.poolId)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.cargoSummary is string && data.cargoSummary.size() >= 2 && data.cargoSummary.size() <= 200
+        && data.hsCode is string && data.hsCode.size() >= 4 && data.hsCode.size() <= 24
+        && data.cbm is number && data.cbm >= 0.5 && data.cbm <= 68
+        && data.estimatedFreightUsd is number && data.estimatedFreightUsd >= 0 && data.estimatedFreightUsd <= 500000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProductPassport(data) {
+      return data.keys().hasAll([
+          'id', 'batchCode', 'issuerUid', 'supplierId', 'supplierName', 'productId',
+          'productTitle', 'originProvince', 'originGeo', 'harvestOrProdDate',
+          'carbonKgPerUnit', 'cbamCompliant', 'eudrVerified', 'qcReportRef',
+          'certifications', 'traceSteps', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchCode', 'issuerUid', 'supplierId', 'supplierName', 'productId',
+          'productTitle', 'originProvince', 'originGeo', 'harvestOrProdDate',
+          'carbonKgPerUnit', 'cbamCompliant', 'eudrVerified', 'qcReportRef',
+          'certifications', 'traceSteps', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.batchCode is string && data.batchCode.size() >= 4 && data.batchCode.size() <= 60
+        && isValidId(data.issuerUid)
+        && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 200
+        && data.originProvince is string && data.originProvince.size() >= 2 && data.originProvince.size() <= 100
+        && data.originGeo is string && data.originGeo.size() >= 4 && data.originGeo.size() <= 80
+        && data.harvestOrProdDate is string && data.harvestOrProdDate.size() >= 4 && data.harvestOrProdDate.size() <= 40
+        && data.carbonKgPerUnit is number && data.carbonKgPerUnit >= 0 && data.carbonKgPerUnit <= 10000
+        && data.cbamCompliant is bool
+        && data.eudrVerified is bool
+        && data.qcReportRef is string && data.qcReportRef.size() <= 100
+        && data.certifications is list && data.certifications.size() <= 12
+        && data.traceSteps is list && data.traceSteps.size() <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBondedStock(data) {
+      return data.keys().hasAll([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'productId', 'productTitle',
+          'category', 'imageUrl', 'warehouseHub', 'deliveryHours', 'unitPriceUsd',
+          'minOrderQty', 'availableUnits', 'unit', 'hsCode', 'customsCleared',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'productId', 'productTitle',
+          'category', 'imageUrl', 'warehouseHub', 'deliveryHours', 'unitPriceUsd',
+          'minOrderQty', 'availableUnits', 'unit', 'hsCode', 'customsCleared',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 200
+        && isValidCategory(data.category)
+        && data.imageUrl is string && data.imageUrl.size() <= 400
+        && data.warehouseHub in ['Rotterdam (EU)', 'Los Angeles (US)', 'Osaka (JP)', 'Busan (KR)']
+        && data.deliveryHours in [24, 48]
+        && data.unitPriceUsd is number && data.unitPriceUsd > 0 && data.unitPriceUsd <= 1000000
+        && data.minOrderQty is number && data.minOrderQty >= 1 && data.minOrderQty <= 100000
+        && data.availableUnits is number && data.availableUnits >= 0 && data.availableUnits <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.hsCode is string && data.hsCode.size() >= 4 && data.hsCode.size() <= 24
+        && data.customsCleared is bool
+        && data.status in ['in_stock', 'low_stock', 'out_of_stock']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // 1. /users/{userId} — PII Isolated Account Profiles
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == userId && incoming().role == 'buyer' && incoming().supplierId == '')
+          || (request.auth.uid == userId && isBootstrappedAdmin() && incoming().role == 'admin')
+          || isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && (
+              incoming().supplierId == ''
+              || (
+                isValidId(incoming().supplierId)
+                && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+                && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == request.auth.uid
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'country', 'phone', 'supplierId', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'country', 'phone', 'role', 'supplierId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // 2. /admins/{userId} — Trusted Platform Super Admin Registry
+    // =========================================================================
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isAdmin() && resource.data.uid is string;
+
+      allow create: if isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // =========================================================================
+    // 3. /suppliers/{supplierId} & /suppliers/{supplierId}/staff/{staffId}
+    // =========================================================================
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && (
+        resource.data.status == 'verified'
+        || (isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.status == 'verified'
+        || (isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().id == supplierId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().ownerUid == request.auth.uid && incoming().status == 'pending_verification' && incoming().tier == 'standard')
+          || isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().tier == existing().tier
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'companyName', 'province', 'industrialZone', 'mainCategory', 'exportPorts',
+              'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished', 'employeeRange',
+              'annualExportUsd', 'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'tier', 'responseRatePct', 'companyName', 'retailEnabled', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(supplierId);
+
+      // Subcollection: Company Sub-Account RBAC Staff (Master Gate checks parent /suppliers/{supplierId})
+      match /staff/{staffId} {
+        allow get: if isSignedIn() && isValidId(supplierId) && isValidId(staffId) && (
+          get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerUid == request.auth.uid
+          || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid
+          || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(supplierId)
+          && isValidId(staffId)
+          && isValidSupplierStaff(incoming())
+          && incoming().id == staffId
+          && incoming().supplierId == supplierId
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/suppliers/$(supplierId))
+          && (
+            (
+              incoming().ownerUid == request.auth.uid
+              && get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerUid == request.auth.uid
+            )
+            || isAdmin()
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(supplierId)
+          && isValidId(staffId)
+          && isValidSupplierStaff(incoming())
+          && incoming().id == existing().id
+          && incoming().supplierId == existing().supplierId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['departmentRole', 'status', 'updatedAt'])
+            )
+            || (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['departmentRole', 'status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(supplierId) && isValidId(staffId) && (
+          get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerUid == request.auth.uid
+          || isAdmin()
+        );
+      }
+    }
+
+    // =========================================================================
+    // 4. /products/{productId} — B2B Wholesale & VietExpress Retail Catalog
+    // =========================================================================
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (
+        resource.data.status == 'active'
+        || (isSignedIn() && (resource.data.supplierOwnerUid == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.status == 'active'
+        || (isSignedIn() && (resource.data.supplierOwnerUid == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && (
+          (
+            incoming().supplierOwnerUid == request.auth.uid
+            && incoming().featured == false
+            && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == request.auth.uid
+          )
+          || isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().supplierOwnerUid == request.auth.uid
+            && incoming().featured == existing().featured
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'channel', 'moq', 'unit', 'fobPriceMinUsd', 'fobPriceMaxUsd',
+              'retailPriceUsd', 'tier1Qty', 'tier1PriceUsd', 'tier2Qty', 'tier2PriceUsd',
+              'tier3Qty', 'tier3PriceUsd', 'stockQty', 'leadTimeDays', 'fobPort', 'hsCode',
+              'oemAvailable', 'sampleAvailable', 'samplePriceUsd', 'certifications',
+              'specsSummary', 'imageUrl', 'status', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'featured', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(productId)
+        && (existing().supplierOwnerUid == request.auth.uid || isAdmin());
+    }
+
+    // =========================================================================
+    // 5. /rfqs/{rfqId} & /rfqs/{rfqId}/quotes/{quoteId}
+    // =========================================================================
+    match /rfqs/{rfqId} {
+      allow get: if isValidId(rfqId) && (
+        resource.data.status == 'open'
+        || (isSignedIn() && (resource.data.buyerUid == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.status == 'open'
+        || (isSignedIn() && (resource.data.buyerUid == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(rfqId)
+        && isValidRfq(incoming())
+        && incoming().id == rfqId
+        && incoming().status == 'open'
+        && incoming().quoteCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().buyerUid == request.auth.uid || isAdmin());
+
+      allow update: if isVerifiedUser()
+        && isValidId(rfqId)
+        && isValidRfq(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().buyerUid == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status in ['awarded', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quoteCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(rfqId);
+
+      match /quotes/{quoteId} {
+        allow get: if isSignedIn() && isValidId(rfqId) && isValidId(quoteId) && (
+          resource.data.supplierOwnerUid == request.auth.uid
+          || get(/databases/$(database)/documents/rfqs/$(rfqId)).data.buyerUid == request.auth.uid
+          || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.supplierOwnerUid == request.auth.uid
+          || get(/databases/$(database)/documents/rfqs/$(rfqId)).data.buyerUid == request.auth.uid
+          || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(rfqId)
+          && isValidId(quoteId)
+          && isValidRfqQuote(incoming())
+          && incoming().id == quoteId
+          && incoming().rfqId == rfqId
+          && incoming().status == 'submitted'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rfqs/$(rfqId))
+          && get(/databases/$(database)/documents/rfqs/$(rfqId)).data.status == 'open'
+          && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+          && (
+            (
+              incoming().supplierOwnerUid == request.auth.uid
+              && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == request.auth.uid
+            )
+            || isAdmin()
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(rfqId)
+          && isValidId(quoteId)
+          && isValidRfqQuote(incoming())
+          && incoming().id == existing().id
+          && incoming().rfqId == existing().rfqId
+          && incoming().supplierId == existing().supplierId
+          && incoming().supplierOwnerUid == existing().supplierOwnerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status == 'submitted'
+          && (
+            (
+              get(/databases/$(database)/documents/rfqs/$(rfqId)).data.buyerUid == request.auth.uid
+              && incoming().status in ['accepted', 'rejected']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            || (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(rfqId) && isValidId(quoteId);
+      }
+    }
+
+    // =========================================================================
+    // 6. /orders/{orderId} — Full 100% & 30/70 Split-Payment Escrow Orders
+    // =========================================================================
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'pending_deposit'
+        && incoming().escrowStatus == 'awaiting_funds'
+        && incoming().trackingNumber == ''
+        && incoming().disputeReason == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == incoming().supplierOwnerUid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == existing().id
+        && incoming().orderCode == existing().orderCode
+        && incoming().orderType == existing().orderType
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().productId == existing().productId
+        && incoming().quantity == existing().quantity
+        && incoming().unitPriceUsd == existing().unitPriceUsd
+        && incoming().totalUsd == existing().totalUsd
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1a: Buyer funds Full 100% Escrow OR 30% Split Production Deposit
+          (
+            existing().buyerUid == request.auth.uid
+            && existing().status == 'pending_deposit'
+            && incoming().status == 'escrow_funded'
+            && incoming().escrowStatus in ['held_in_vault', 'partial_30_held']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'depositPaidUsd', 'balancePaidUsd', 'updatedAt'])
+          )
+          // Action 1b: Buyer pays remaining 70% Balance against Bill of Lading
+          || (
+            existing().buyerUid == request.auth.uid
+            && existing().escrowStatus == 'partial_30_held'
+            && existing().status in ['escrow_funded', 'in_production', 'shipped']
+            && incoming().status == existing().status
+            && incoming().escrowStatus == 'held_in_vault'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['escrowStatus', 'balancePaidUsd', 'updatedAt'])
+          )
+          // Action 2: Supplier starts production
+          || (
+            existing().supplierOwnerUid == request.auth.uid
+            && existing().status == 'escrow_funded'
+            && incoming().status == 'in_production'
+            && incoming().escrowStatus == existing().escrowStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          // Action 3: Supplier marks shipped with tracking / Bill of Lading
+          || (
+            existing().supplierOwnerUid == request.auth.uid
+            && existing().status in ['escrow_funded', 'in_production']
+            && incoming().status == 'shipped'
+            && incoming().escrowStatus == existing().escrowStatus
+            && incoming().trackingNumber.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trackingNumber', 'updatedAt'])
+          )
+          // Action 3b: Supplier attaches Export Trade Documents (C/O Form EUR.1 / CPTPP, B/L, Phytosanitary)
+          || (
+            existing().supplierOwnerUid == request.auth.uid
+            && existing().status in ['escrow_funded', 'in_production', 'shipped']
+            && incoming().status == existing().status
+            && incoming().escrowStatus == existing().escrowStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tradeDocs', 'updatedAt'])
+          )
+          // Action 4: Buyer confirms delivery & releases Escrow to Supplier (Terminal Lock)
+          || (
+            existing().buyerUid == request.auth.uid
+            && existing().status == 'shipped'
+            && existing().escrowStatus == 'held_in_vault'
+            && incoming().status == 'completed'
+            && incoming().escrowStatus == 'released_to_supplier'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'updatedAt'])
+          )
+          // Action 5: Buyer opens dispute before release
+          || (
+            existing().buyerUid == request.auth.uid
+            && existing().status in ['escrow_funded', 'in_production', 'shipped']
+            && incoming().status == 'disputed'
+            && incoming().escrowStatus == 'dispute_hold'
+            && incoming().disputeReason.size() >= 5
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'disputeReason', 'updatedAt'])
+          )
+          // Action 6: Platform Admin resolves dispute or overrides escrow state
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'trackingNumber', 'disputeReason', 'depositPaidUsd', 'balancePaidUsd', 'tradeDocs', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // =========================================================================
+    // 6b. /qc_inspections/{inspectionId} — Pre-Shipment QC Inspection & Reports
+    // =========================================================================
+    match /qc_inspections/{inspectionId} {
+      allow get: if isSignedIn() && isValidId(inspectionId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inspectionId)
+        && isValidQcInspection(incoming())
+        && incoming().id == inspectionId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'booked'
+        && incoming().reportRef == ''
+        && incoming().defectSummary == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.buyerUid == request.auth.uid
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.supplierOwnerUid == incoming().supplierOwnerUid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(inspectionId)
+        && isValidQcInspection(incoming())
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().orderCode == existing().orderCode
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().supplierOwnerUid == request.auth.uid || isAdmin())
+            && incoming().status in ['passed', 'action_required']
+            && incoming().reportRef.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reportRef', 'defectSummary', 'updatedAt'])
+          )
+          || (
+            existing().buyerUid == request.auth.uid
+            && existing().status == 'booked'
+            && incoming().status in ['passed', 'action_required']
+            && incoming().reportRef.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reportRef', 'defectSummary', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(inspectionId);
+    }
+
+    // =========================================================================
+    // 7. /inquiries/{inquiryId} & /inquiries/{inquiryId}/messages/{messageId}
+    // =========================================================================
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().supplierReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == incoming().supplierOwnerUid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'closed'
+        && (
+          (
+            existing().supplierOwnerUid == request.auth.uid
+            && incoming().status == 'replied'
+            && incoming().supplierReply.size() >= 2
+            && incoming().diff(existing()).affectedKeys().hasOnly(['supplierReply', 'status', 'updatedAt'])
+          )
+          || (
+            existing().buyerUid == request.auth.uid
+            && incoming().status == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['supplierReply', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(inquiryId);
+
+      // Subcollection: Live Negotiation Messages (Master Gate checks parent /inquiries/{inquiryId})
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(inquiryId) && isValidId(messageId) && (
+          get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.buyerUid == request.auth.uid
+          || get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.supplierOwnerUid == request.auth.uid
+          || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.buyerUid == request.auth.uid
+          || get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.supplierOwnerUid == request.auth.uid
+          || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(inquiryId)
+          && isValidId(messageId)
+          && isValidInquiryMessage(incoming())
+          && incoming().id == messageId
+          && incoming().inquiryId == inquiryId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/inquiries/$(inquiryId))
+          && get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.status != 'closed'
+          && (
+            (
+              get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.buyerUid == request.auth.uid
+              && incoming().senderRole == 'buyer'
+            )
+            || (
+              get(/databases/$(database)/documents/inquiries/$(inquiryId)).data.supplierOwnerUid == request.auth.uid
+              && incoming().senderRole == 'supplier'
+            )
+            || (isAdmin() && incoming().senderRole == 'admin')
+          );
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(inquiryId) && isValidId(messageId);
+      }
+    }
+
+    // =========================================================================
+    // 8. /factory_tours/{tourId} — Live Video Factory Tour Bookings
+    // =========================================================================
+    match /factory_tours/{tourId} {
+      allow get: if isSignedIn() && isValidId(tourId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(tourId)
+        && isValidFactoryTour(incoming())
+        && incoming().id == tourId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().meetingCode == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == incoming().supplierOwnerUid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(tourId)
+        && isValidFactoryTour(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status in ['requested', 'confirmed']
+        && (
+          // Action: Supplier confirms with video room link or completes tour
+          (
+            existing().supplierOwnerUid == request.auth.uid
+            && incoming().status in ['confirmed', 'completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'meetingCode', 'updatedAt'])
+          )
+          // Action: Buyer cancels requested tour
+          || (
+            existing().buyerUid == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'meetingCode', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(tourId);
+    }
+
+    // =========================================================================
+    // 9. /group_buys/{poolId} — VietExpress MOQ Pooling Campaigns
+    // =========================================================================
+    match /group_buys/{poolId} {
+      allow get: if isValidId(poolId) && (
+        resource.data.status in ['open', 'moq_reached']
+        || (isSignedIn() && (resource.data.creatorUid == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.status in ['open', 'moq_reached']
+        || (isSignedIn() && (resource.data.creatorUid == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(poolId)
+        && isValidGroupBuy(incoming())
+        && incoming().id == poolId
+        && incoming().creatorUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().participantCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(poolId)
+        && isValidGroupBuy(incoming())
+        && incoming().id == existing().id
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().productId == existing().productId
+        && incoming().supplierId == existing().supplierId
+        && incoming().targetMoq == existing().targetMoq
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'open'
+        && (
+          // Action: Verified buyer joins an open MOQ group-buy pool
+          (
+            incoming().pledgedQty > existing().pledgedQty
+            && incoming().participantCount == existing().participantCount + 1
+            && incoming().status in ['open', 'moq_reached']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pledgedQty', 'participantCount', 'status', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pledgedQty', 'participantCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(poolId);
+    }
+
+    // =========================================================================
+    // 10. /dropship_listings/{listingId} — Private Reseller Dropshipping Sync
+    // =========================================================================
+    match /dropship_listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) && (
+        resource.data.resellerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.resellerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidDropshipListing(incoming())
+        && incoming().id == listingId
+        && incoming().resellerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidDropshipListing(incoming())
+        && incoming().id == existing().id
+        && incoming().resellerUid == existing().resellerUid
+        && incoming().productId == existing().productId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().resellerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['markupPct', 'resellPriceUsd', 'storeChannel', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['markupPct', 'resellPriceUsd', 'storeChannel', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(listingId) && (
+        existing().resellerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 11. /credit_lines/{creditId} — Verified Buyer Net-30 / Net-60 Trade Credit
+    // =========================================================================
+    match /credit_lines/{creditId} {
+      allow get: if isSignedIn() && isValidId(creditId) && (
+        resource.data.buyerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(creditId)
+        && isValidCreditLine(incoming())
+        && incoming().id == creditId
+        && incoming().buyerUid == request.auth.uid
+        && creditId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().approvedLimitUsd == 0
+        && incoming().usedLimitUsd == 0
+        && incoming().reviewNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(creditId)
+        && isValidCreditLine(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Verified buyer draws against approved Net-30/60 limit
+          (
+            existing().buyerUid == request.auth.uid
+            && existing().status == 'approved'
+            && incoming().status == 'approved'
+            && incoming().usedLimitUsd >= existing().usedLimitUsd
+            && incoming().usedLimitUsd <= existing().approvedLimitUsd
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedLimitUsd', 'updatedAt'])
+          )
+          // Action 2: Buyer edits & resubmits pending or rejected application
+          || (
+            existing().buyerUid == request.auth.uid
+            && existing().status in ['pending', 'rejected']
+            && incoming().status == 'pending'
+            && incoming().approvedLimitUsd == 0
+            && incoming().usedLimitUsd == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'country', 'taxId', 'annualImportUsd', 'requestedLimitUsd', 'termDays', 'status', 'updatedAt'])
+          )
+          // Action 3: Platform Admin reviews, approves, or adjusts credit limit
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['approvedLimitUsd', 'usedLimitUsd', 'termDays', 'status', 'reviewNotes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(creditId);
+    }
+
+    // =========================================================================
+    // 12. /supplier_watchlist/{watchId} — Private Buyer Saved Supplier Notebook
+    // =========================================================================
+    match /supplier_watchlist/{watchId} {
+      allow get: if isSignedIn() && isValidId(watchId) && (
+        resource.data.buyerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(watchId)
+        && isValidSupplierWatchlist(incoming())
+        && incoming().id == watchId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(watchId)
+        && isValidSupplierWatchlist(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().buyerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tag', 'privateNotes', 'priceAlertEnabled', 'targetFobUsd', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tag', 'privateNotes', 'priceAlertEnabled', 'targetFobUsd', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(watchId) && (
+        existing().buyerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 13. /rfq_matches/{matchId} — Instant RFQ-to-Factory Routing & Push Alerts
+    // =========================================================================
+    match /rfq_matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidRfqMatch(incoming())
+        && incoming().id == matchId
+        && (incoming().buyerUid == request.auth.uid || isAdmin())
+        && incoming().status == 'pushed'
+        && incoming().isRead == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidRfqMatch(incoming())
+        && incoming().id == existing().id
+        && incoming().rfqId == existing().rfqId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().matchScore == existing().matchScore
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().supplierOwnerUid == request.auth.uid || existing().buyerUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isRead', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isRead', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(matchId) && (
+        existing().buyerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 14. /reverse_auctions/{auctionId} — Timed Live Reverse Auctions
+    // =========================================================================
+    match /reverse_auctions/{auctionId} {
+      allow get: if isValidId(auctionId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(auctionId)
+        && isValidReverseAuction(incoming())
+        && incoming().id == auctionId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'live'
+        && incoming().bidCount == 0
+        && incoming().currentBestUsd == incoming().startCeilingUsd
+        && incoming().leadingSupplierId == ''
+        && incoming().leadingSupplierOwnerUid == ''
+        && incoming().leadingSupplierName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(auctionId)
+        && isValidReverseAuction(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().startCeilingUsd == existing().startCeilingUsd
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Factory submits a strictly lower competitive FOB bid
+          (
+            existing().status == 'live'
+            && incoming().status == 'live'
+            && incoming().currentBestUsd < existing().currentBestUsd
+            && incoming().bidCount == existing().bidCount + 1
+            && incoming().leadingSupplierOwnerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentBestUsd', 'leadingSupplierId', 'leadingSupplierOwnerUid',
+              'leadingSupplierName', 'bidCount', 'updatedAt'
+            ])
+          )
+          // Action 2: Buyer or Admin awards or closes the reverse auction
+          || (
+            (existing().buyerUid == request.auth.uid || isAdmin())
+            && incoming().status in ['awarded', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(auctionId) && (
+        existing().buyerUid == request.auth.uid || isAdmin()
+      );
+
+      match /bids/{bidId} {
+        allow get: if isValidId(auctionId) && isValidId(bidId);
+        allow list: if isValidId(auctionId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(auctionId)
+          && isValidId(bidId)
+          && isValidReverseAuctionBid(incoming())
+          && incoming().id == bidId
+          && incoming().auctionId == auctionId
+          && incoming().supplierOwnerUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(auctionId) && isValidId(bidId);
+      }
+    }
+
+    // =========================================================================
+    // 15. /lcl_pools/{poolId} — Shared LCL Container Consolidation Pools
+    // =========================================================================
+    match /lcl_pools/{poolId} {
+      allow get: if isValidId(poolId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(poolId)
+        && isValidLclPool(incoming())
+        && incoming().id == poolId
+        && incoming().creatorUid == request.auth.uid
+        && incoming().status in ['open', 'filling_fast']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(poolId)
+        && isValidLclPool(incoming())
+        && incoming().id == existing().id
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().capacityCbm == existing().capacityCbm
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().status in ['open', 'filling_fast']
+            && incoming().bookedCbm > existing().bookedCbm
+            && incoming().participantCount == existing().participantCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCbm', 'participantCount', 'sharedRatePerCbmUsd', 'status', 'updatedAt'])
+          )
+          || (
+            (existing().creatorUid == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'departureDate', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(poolId) && (
+        existing().creatorUid == request.auth.uid || isAdmin()
+      );
+
+      match /bookings/{bookingId} {
+        allow get: if isSignedIn() && isValidId(poolId) && isValidId(bookingId) && (
+          resource.data.buyerUid == request.auth.uid || isAdmin()
+        );
+        allow list: if isSignedIn() && isValidId(poolId) && (
+          resource.data.buyerUid == request.auth.uid || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(poolId)
+          && isValidId(bookingId)
+          && isValidLclBooking(incoming())
+          && incoming().id == bookingId
+          && incoming().poolId == poolId
+          && incoming().buyerUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(poolId) && isValidId(bookingId);
+      }
+    }
+
+    // =========================================================================
+    // 16. /product_passports/{passportId} — QR Export Digital Product Passports
+    // =========================================================================
+    match /product_passports/{passportId} {
+      allow get: if isValidId(passportId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(passportId)
+        && isValidProductPassport(incoming())
+        && incoming().id == passportId
+        && incoming().issuerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(passportId)
+        && isValidProductPassport(incoming())
+        && incoming().id == existing().id
+        && incoming().issuerUid == existing().issuerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().issuerUid == request.auth.uid || isAdmin());
+
+      allow delete: if isVerifiedUser() && isValidId(passportId) && (
+        existing().issuerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 17. /bonded_inventory/{itemId} — Overseas Bonded Warehouse 48h Stock
+    // =========================================================================
+    match /bonded_inventory/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidBondedStock(incoming())
+        && incoming().id == itemId
+        && (incoming().supplierOwnerUid == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidBondedStock(incoming())
+        && incoming().id == existing().id
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Verified buyer reserves stock via 48h Express Order
+          (
+            incoming().availableUnits < existing().availableUnits
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availableUnits', 'status', 'updatedAt'])
+          )
+          // Action 2: Factory owner or Admin restocks / updates bonded item
+          || (
+            (existing().supplierOwnerUid == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availableUnits', 'unitPriceUsd', 'minOrderQty', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(itemId) && (
+        existing().supplierOwnerUid == request.auth.uid || isAdmin()
+      );
+    }
+  }
+}

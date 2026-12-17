@@ -1,0 +1,2428 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { clampString, handleFirestoreError, OperationType, sanitizeId } from '../lib/firestoreError';
+import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS, PRODUCT_IMAGES } from '../data/seedCatalog';
+import {
+  BondedHubName,
+  BondedWarehouseStock,
+  CurrencyCode,
+  DigitalProductPassport,
+  DropshipChannel,
+  DropshipListing,
+  EscrowOrder,
+  FactoryTour,
+  GroupBuyPool,
+  Incoterm,
+  InquiryMessage,
+  LclConsolidationPool,
+  LclSlotBooking,
+  OrderIncoterm,
+  PaymentPlan,
+  ProductCategory,
+  ProductChannel,
+  ProductListing,
+  ProductStatus,
+  QcAgency,
+  QcInspection,
+  QcInspectionType,
+  ReverseAuction,
+  ReverseAuctionBid,
+  RfqQuote,
+  RfqRequest,
+  RfqSupplierMatch,
+  SettlementMethod,
+  StaffDepartmentRole,
+  SupplierStaff,
+  SupplierStatus,
+  SupplierStorefront,
+  SupplierTier,
+  SupplierWatchlistItem,
+  TourFocusArea,
+  TradeCreditLine,
+  TradeInquiry,
+  UserProfile,
+  UserRole,
+  WatchlistTag,
+} from '../types';
+
+export const DEMO_GROUP_BUYS: GroupBuyPool[] = [
+  {
+    id: 'gb_vn_coffee_eu',
+    creatorUid: 'demo_pool_creator',
+    productId: 'prod_vn_arabica_robusta',
+    productTitle: 'Single-Origin Sơn La Arabica & Bảo Lộc Fine Robusta (1kg Export Bags)',
+    supplierId: 'sup_daklak_roastery',
+    supplierName: 'Highland Roar Coffee Export JSC',
+    imageUrl: PRODUCT_IMAGES.coffee,
+    targetMoq: 100,
+    pledgedQty: 74,
+    participantCount: 9,
+    unit: 'kg',
+    retailPriceUsd: 18.5,
+    groupPriceUsd: 10.8,
+    status: 'open',
+    isDemo: true,
+  },
+  {
+    id: 'gb_battrang_ceramic_set',
+    creatorUid: 'demo_pool_creator',
+    productId: 'prod_battrang_stoneware_set',
+    productTitle: 'Bát Tràng Matte Speckled Stoneware 12-Piece Tableware Set',
+    supplierId: 'sup_battrang_heritage',
+    supplierName: 'Bát Tràng Heritage Ceramics Workshop',
+    imageUrl: PRODUCT_IMAGES.ceramic,
+    targetMoq: 60,
+    pledgedQty: 46,
+    participantCount: 11,
+    unit: 'set',
+    retailPriceUsd: 54,
+    groupPriceUsd: 24.5,
+    status: 'open',
+    isDemo: true,
+  },
+  {
+    id: 'gb_bamboo_linen_shirt',
+    creatorUid: 'demo_pool_creator',
+    productId: 'prod_bamboo_linen_shirt',
+    productTitle: 'Organic Cotton & Bamboo-Linen Tailored Export Shirt',
+    supplierId: 'sup_saigon_ecoloom',
+    supplierName: 'Saigon Eco-Loom Textiles JSC',
+    imageUrl: PRODUCT_IMAGES.garment,
+    targetMoq: 150,
+    pledgedQty: 118,
+    participantCount: 14,
+    unit: 'pcs',
+    retailPriceUsd: 38,
+    groupPriceUsd: 12.5,
+    status: 'open',
+    isDemo: true,
+  },
+];
+
+export async function fetchPublicCatalog(): Promise<{
+  suppliers: SupplierStorefront[];
+  products: ProductListing[];
+  rfqs: RfqRequest[];
+  groupBuys: GroupBuyPool[];
+  hasLiveSuppliers: boolean;
+}> {
+  let liveSuppliers: SupplierStorefront[] = [];
+  let liveProducts: ProductListing[] = [];
+  let liveRfqs: RfqRequest[] = [];
+  let liveGroupBuys: GroupBuyPool[] = [];
+
+  try {
+    const supSnap = await getDocs(
+      query(collection(db, 'suppliers'), where('status', '==', 'verified'), limit(40)),
+    );
+    liveSuppliers = supSnap.docs.map((d) => d.data() as SupplierStorefront);
+  } catch (err) {
+    console.warn('Public suppliers fetch skipped/fallback:', err);
+  }
+
+  try {
+    const prodSnap = await getDocs(
+      query(collection(db, 'products'), where('status', '==', 'active'), limit(50)),
+    );
+    liveProducts = prodSnap.docs.map((d) => d.data() as ProductListing);
+  } catch (err) {
+    console.warn('Public products fetch skipped/fallback:', err);
+  }
+
+  try {
+    const rfqSnap = await getDocs(
+      query(collection(db, 'rfqs'), where('status', '==', 'open'), limit(30)),
+    );
+    liveRfqs = rfqSnap.docs.map((d) => d.data() as RfqRequest);
+  } catch (err) {
+    console.warn('Public RFQs fetch skipped/fallback:', err);
+  }
+
+  try {
+    const gbSnap = await getDocs(
+      query(collection(db, 'group_buys'), where('status', 'in', ['open', 'moq_reached']), limit(30)),
+    );
+    liveGroupBuys = gbSnap.docs.map((d) => d.data() as GroupBuyPool);
+  } catch (err) {
+    console.warn('Public group buys fetch skipped/fallback:', err);
+  }
+
+  const liveSupIds = new Set(liveSuppliers.map((s) => s.id));
+  const mergedSuppliers = [
+    ...liveSuppliers,
+    ...DEMO_SUPPLIERS.filter((s) => !liveSupIds.has(s.id)),
+  ];
+
+  const liveProdIds = new Set(liveProducts.map((p) => p.id));
+  const mergedProducts = [
+    ...liveProducts,
+    ...DEMO_PRODUCTS.filter((p) => !liveProdIds.has(p.id)),
+  ];
+
+  const liveRfqIds = new Set(liveRfqs.map((r) => r.id));
+  const mergedRfqs = [...liveRfqs, ...DEMO_RFQS.filter((r) => !liveRfqIds.has(r.id))];
+
+  const liveGbIds = new Set(liveGroupBuys.map((g) => g.id));
+  const mergedGroupBuys = [
+    ...liveGroupBuys,
+    ...DEMO_GROUP_BUYS.filter((g) => !liveGbIds.has(g.id)),
+  ];
+
+  return {
+    suppliers: mergedSuppliers,
+    products: mergedProducts,
+    rfqs: mergedRfqs,
+    groupBuys: mergedGroupBuys,
+    hasLiveSuppliers: liveSuppliers.length > 0,
+  };
+}
+
+export async function seedCatalogAsAdmin(): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+
+  try {
+    const batch = writeBatch(db);
+    for (const sup of DEMO_SUPPLIERS) {
+      const { isDemo: _d, ...clean } = sup;
+      batch.set(doc(db, 'suppliers', sup.id), {
+        ...clean,
+        ownerUid: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+
+    const prodBatch = writeBatch(db);
+    for (const prod of DEMO_PRODUCTS) {
+      const { isDemo: _d, ...clean } = prod;
+      prodBatch.set(doc(db, 'products', prod.id), {
+        ...clean,
+        supplierOwnerUid: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const rfq of DEMO_RFQS) {
+      const { isDemo: _d, ...clean } = rfq;
+      prodBatch.set(doc(db, 'rfqs', rfq.id), {
+        ...clean,
+        buyerUid: uid,
+        quoteCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const gb of DEMO_GROUP_BUYS) {
+      const { isDemo: _d, ...clean } = gb;
+      prodBatch.set(doc(db, 'group_buys', gb.id), {
+        ...clean,
+        creatorUid: uid,
+        participantCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await prodBatch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'suppliers/products/rfqs/group_buys');
+  }
+}
+
+export async function registerSupplierStorefront(input: {
+  companyName: string;
+  province: string;
+  industrialZone: string;
+  mainCategory: ProductCategory;
+  exportPorts: string[];
+  certifications: string[];
+  oemOdm: boolean;
+  retailEnabled: boolean;
+  yearEstablished: number;
+  employeeRange: string;
+  annualExportUsd: string;
+  description: string;
+  isAdminUser: boolean;
+}): Promise<SupplierStorefront> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('sup');
+  const path = `suppliers/${id}`;
+
+  const coverMap: Record<ProductCategory, string> = {
+    agri_coffee: PRODUCT_IMAGES.coffee,
+    wood_furniture: PRODUCT_IMAGES.furniture,
+    garment_textile: PRODUCT_IMAGES.garment,
+    cnc_electronics: PRODUCT_IMAGES.cnc,
+    ceramics_craft: PRODUCT_IMAGES.ceramic,
+    packaging_logistics: PRODUCT_IMAGES.coffee,
+  };
+
+  const record: SupplierStorefront = {
+    id,
+    ownerUid: uid,
+    companyName: clampString(input.companyName, 160),
+    province: clampString(input.province, 80),
+    industrialZone: clampString(input.industrialZone, 140),
+    mainCategory: input.mainCategory,
+    exportPorts: input.exportPorts.slice(0, 5).map((s) => clampString(s, 80)),
+    certifications: input.certifications.slice(0, 8).map((s) => clampString(s, 80)),
+    oemOdm: input.oemOdm,
+    retailEnabled: input.retailEnabled,
+    yearEstablished: Math.min(2030, Math.max(1950, Number(input.yearEstablished) || 2018)),
+    employeeRange: clampString(input.employeeRange || '50–150 staff', 60),
+    annualExportUsd: clampString(input.annualExportUsd || '$2M – $5M', 60),
+    responseRatePct: 95,
+    status: input.isAdminUser ? 'verified' : 'pending_verification',
+    tier: input.isAdminUser ? 'verified_factory' : 'standard',
+    description: clampString(input.description, 1200),
+    coverImage: coverMap[input.mainCategory],
+  };
+
+  try {
+    await setDoc(doc(db, 'suppliers', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSupplierByOwner(
+  supplierId: string,
+  patch: Partial<SupplierStorefront>,
+): Promise<void> {
+  const path = `suppliers/${supplierId}`;
+  try {
+    await updateDoc(doc(db, 'suppliers', supplierId), {
+      companyName: clampString(patch.companyName || '', 160),
+      province: clampString(patch.province || '', 80),
+      industrialZone: clampString(patch.industrialZone || '', 140),
+      retailEnabled: Boolean(patch.retailEnabled),
+      oemOdm: Boolean(patch.oemOdm),
+      description: clampString(patch.description || '', 1200),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateSupplierDecoration(
+  supplierId: string,
+  decoration: {
+    themePreset: NonNullable<SupplierStorefront['themePreset']>;
+    layoutStyle: NonNullable<SupplierStorefront['layoutStyle']>;
+    tagline: string;
+    coverImage: string;
+  },
+): Promise<void> {
+  const path = `suppliers/${supplierId}`;
+  try {
+    await updateDoc(doc(db, 'suppliers', supplierId), {
+      themePreset: decoration.themePreset,
+      layoutStyle: decoration.layoutStyle,
+      tagline: clampString(decoration.tagline, 160),
+      coverImage: clampString(decoration.coverImage, 300),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function bulkCreateProductListings(
+  supplier: SupplierStorefront,
+  rows: {
+    title: string;
+    category: ProductCategory;
+    channel: ProductChannel;
+    moq: number;
+    unit: string;
+    tier1PriceUsd: number;
+    retailPriceUsd: number;
+    stockQty: number;
+    leadTimeDays: number;
+    fobPort: string;
+    hsCode: string;
+    specsSummary: string;
+  }[],
+): Promise<number> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để đăng hàng loạt.');
+  if (rows.length === 0) return 0;
+
+  const imageMap: Record<ProductCategory, string> = {
+    agri_coffee: PRODUCT_IMAGES.coffee,
+    wood_furniture: PRODUCT_IMAGES.furniture,
+    garment_textile: PRODUCT_IMAGES.garment,
+    cnc_electronics: PRODUCT_IMAGES.cnc,
+    ceramics_craft: PRODUCT_IMAGES.ceramic,
+    packaging_logistics: PRODUCT_IMAGES.coffee,
+  };
+
+  const limited = rows.slice(0, 25);
+  try {
+    const batch = writeBatch(db);
+    for (const row of limited) {
+      const id = sanitizeId('prod');
+      const moq = Math.max(1, Math.round(Number(row.moq) || 50));
+      const p1 = Math.max(0.1, Number(row.tier1PriceUsd) || 10);
+      const p2 = Number((p1 * 0.92).toFixed(2));
+      const p3 = Number((p1 * 0.85).toFixed(2));
+      const retail = Math.max(p1, Number(row.retailPriceUsd) || Number((p1 * 1.65).toFixed(2)));
+      const record: ProductListing = {
+        id,
+        supplierId: supplier.id,
+        supplierOwnerUid: supplier.ownerUid,
+        supplierName: clampString(supplier.companyName, 160),
+        supplierProvince: clampString(supplier.province, 80),
+        title: clampString(row.title, 180),
+        category: row.category,
+        channel: row.channel,
+        moq,
+        unit: clampString(row.unit || 'sp', 30),
+        fobPriceMinUsd: p3,
+        fobPriceMaxUsd: Number(p1.toFixed(2)),
+        retailPriceUsd: Number(retail.toFixed(2)),
+        tier1Qty: moq,
+        tier1PriceUsd: Number(p1.toFixed(2)),
+        tier2Qty: moq * 5,
+        tier2PriceUsd: p2,
+        tier3Qty: moq * 15,
+        tier3PriceUsd: p3,
+        stockQty: Math.max(10, Math.round(Number(row.stockQty) || 2000)),
+        leadTimeDays: Math.max(1, Math.min(365, Math.round(Number(row.leadTimeDays) || 14))),
+        fobPort: clampString(row.fobPort || supplier.exportPorts[0] || 'Cảng Cát Lái (TP.HCM)', 80),
+        hsCode: clampString(row.hsCode || '8479.89.00', 30),
+        oemAvailable: supplier.oemOdm,
+        sampleAvailable: true,
+        samplePriceUsd: Number(Math.max(12, retail).toFixed(2)),
+        certifications: supplier.certifications.slice(0, 8),
+        specsSummary: clampString(row.specsSummary || row.title, 800),
+        imageUrl: imageMap[row.category] || PRODUCT_IMAGES.coffee,
+        status: 'active',
+        featured: false,
+      };
+      batch.set(doc(db, 'products', id), {
+        ...record,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return limited.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products/bulk');
+  }
+}
+
+export async function moderateSupplierAsAdmin(
+  supplierId: string,
+  status: SupplierStatus,
+  tier: SupplierTier,
+): Promise<void> {
+  const path = `suppliers/${supplierId}`;
+  try {
+    await updateDoc(doc(db, 'suppliers', supplierId), {
+      status,
+      tier,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// Company Sub-Account Staff RBAC
+// =========================================================================
+export async function fetchSupplierStaff(supplierId: string, ownerUid: string): Promise<SupplierStaff[]> {
+  const path = `suppliers/${supplierId}/staff`;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'suppliers', supplierId, 'staff'), where('ownerUid', '==', ownerUid), limit(30)),
+    );
+    return snap.docs.map((d) => d.data() as SupplierStaff);
+  } catch (error) {
+    console.warn('Could not fetch supplier staff:', error);
+    return [];
+  }
+}
+
+export async function addSupplierStaff(input: {
+  supplierId: string;
+  staffName: string;
+  staffEmail: string;
+  departmentRole: StaffDepartmentRole;
+}): Promise<SupplierStaff> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('stf');
+  const path = `suppliers/${input.supplierId}/staff/${id}`;
+  const record: SupplierStaff = {
+    id,
+    supplierId: input.supplierId,
+    ownerUid: uid,
+    staffName: clampString(input.staffName, 120),
+    staffEmail: clampString(input.staffEmail, 180),
+    departmentRole: input.departmentRole,
+    status: 'active',
+  };
+  try {
+    await setDoc(doc(db, 'suppliers', input.supplierId, 'staff', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSupplierStaff(
+  supplierId: string,
+  staffId: string,
+  departmentRole: StaffDepartmentRole,
+  status: 'active' | 'revoked',
+): Promise<void> {
+  const path = `suppliers/${supplierId}/staff/${staffId}`;
+  try {
+    await updateDoc(doc(db, 'suppliers', supplierId, 'staff', staffId), {
+      departmentRole,
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeSupplierStaff(supplierId: string, staffId: string): Promise<void> {
+  const path = `suppliers/${supplierId}/staff/${staffId}`;
+  try {
+    await deleteDoc(doc(db, 'suppliers', supplierId, 'staff', staffId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =========================================================================
+// Products
+// =========================================================================
+export async function createProductListing(input: {
+  supplier: SupplierStorefront;
+  title: string;
+  category: ProductCategory;
+  channel: ProductChannel;
+  moq: number;
+  unit: string;
+  tier1PriceUsd: number;
+  tier2Qty: number;
+  tier2PriceUsd: number;
+  tier3Qty: number;
+  tier3PriceUsd: number;
+  retailPriceUsd: number;
+  stockQty: number;
+  leadTimeDays: number;
+  fobPort: string;
+  hsCode: string;
+  oemAvailable: boolean;
+  sampleAvailable: boolean;
+  samplePriceUsd: number;
+  certifications: string[];
+  specsSummary: string;
+}): Promise<ProductListing> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('prod');
+  const path = `products/${id}`;
+
+  const imageMap: Record<ProductCategory, string> = {
+    agri_coffee: PRODUCT_IMAGES.coffee,
+    wood_furniture: PRODUCT_IMAGES.furniture,
+    garment_textile: PRODUCT_IMAGES.garment,
+    cnc_electronics: PRODUCT_IMAGES.cnc,
+    ceramics_craft: PRODUCT_IMAGES.ceramic,
+    packaging_logistics: PRODUCT_IMAGES.coffee,
+  };
+
+  const t1Qty = Math.max(1, Number(input.moq) || 10);
+  const t2Qty = Math.max(t1Qty, Number(input.tier2Qty) || t1Qty * 5);
+  const t3Qty = Math.max(t2Qty, Number(input.tier3Qty) || t2Qty * 4);
+  const p1 = Math.max(0.1, Number(input.tier1PriceUsd) || 10);
+  const p2 = Math.max(0.1, Number(input.tier2PriceUsd) || p1 * 0.9);
+  const p3 = Math.max(0.1, Number(input.tier3PriceUsd) || p2 * 0.85);
+  const minP = Math.min(p1, p2, p3);
+  const maxP = Math.max(p1, p2, p3);
+
+  const record: ProductListing = {
+    id,
+    supplierId: input.supplier.id,
+    supplierOwnerUid: input.supplier.ownerUid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    supplierProvince: clampString(input.supplier.province, 80),
+    title: clampString(input.title, 180),
+    category: input.category,
+    channel: input.channel,
+    moq: t1Qty,
+    unit: clampString(input.unit || 'pcs', 30),
+    fobPriceMinUsd: Number(minP.toFixed(2)),
+    fobPriceMaxUsd: Number(maxP.toFixed(2)),
+    retailPriceUsd: Number(Math.max(0, Number(input.retailPriceUsd) || maxP * 1.6).toFixed(2)),
+    tier1Qty: t1Qty,
+    tier1PriceUsd: Number(p1.toFixed(2)),
+    tier2Qty: t2Qty,
+    tier2PriceUsd: Number(p2.toFixed(2)),
+    tier3Qty: t3Qty,
+    tier3PriceUsd: Number(p3.toFixed(2)),
+    stockQty: Math.max(0, Number(input.stockQty) || 1000),
+    leadTimeDays: Math.max(1, Number(input.leadTimeDays) || 15),
+    fobPort: clampString(input.fobPort || 'Cat Lai (HCMC)', 80),
+    hsCode: clampString(input.hsCode || '8479.89.00', 30),
+    oemAvailable: input.oemAvailable,
+    sampleAvailable: input.sampleAvailable,
+    samplePriceUsd: Math.max(0, Number(input.samplePriceUsd) || 35),
+    certifications: input.certifications.slice(0, 8).map((c) => clampString(c, 80)),
+    specsSummary: clampString(input.specsSummary, 800),
+    imageUrl: imageMap[input.category],
+    status: 'active',
+    featured: false,
+  };
+
+  try {
+    await setDoc(doc(db, 'products', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProductStatus(
+  productId: string,
+  status: ProductStatus,
+  featured?: boolean,
+): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof featured === 'boolean') {
+      payload.featured = featured;
+    }
+    await updateDoc(doc(db, 'products', productId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProductListing(productId: string): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    await deleteDoc(doc(db, 'products', productId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =========================================================================
+// RFQs & Quotes
+// =========================================================================
+export async function createRfqRequest(input: {
+  buyerName: string;
+  buyerCountry: string;
+  title: string;
+  category: ProductCategory;
+  targetQty: number;
+  unit: string;
+  targetPriceUsd: number;
+  incoterm: Incoterm;
+  destinationPort: string;
+  details: string;
+}): Promise<RfqRequest> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('rfq');
+  const path = `rfqs/${id}`;
+
+  const record: RfqRequest = {
+    id,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Global Buyer', 120),
+    buyerCountry: clampString(input.buyerCountry || 'United States', 80),
+    title: clampString(input.title, 180),
+    category: input.category,
+    targetQty: Math.max(1, Number(input.targetQty) || 100),
+    unit: clampString(input.unit || 'pcs', 30),
+    targetPriceUsd: Math.max(0, Number(input.targetPriceUsd) || 10),
+    incoterm: input.incoterm,
+    destinationPort: clampString(input.destinationPort || 'Rotterdam', 120),
+    details: clampString(input.details, 1200),
+    status: 'open',
+    quoteCount: 0,
+  };
+
+  try {
+    await setDoc(doc(db, 'rfqs', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function submitRfqQuote(input: {
+  rfqId: string;
+  supplier: SupplierStorefront;
+  unitPriceUsd: number;
+  moq: number;
+  leadTimeDays: number;
+  incoterm: Incoterm;
+  notes: string;
+}): Promise<RfqQuote> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('quote');
+  const path = `rfqs/${input.rfqId}/quotes/${id}`;
+
+  const record: RfqQuote = {
+    id,
+    rfqId: input.rfqId,
+    supplierId: input.supplier.id,
+    supplierOwnerUid: input.supplier.ownerUid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    unitPriceUsd: Math.max(0, Number(input.unitPriceUsd) || 1),
+    moq: Math.max(1, Number(input.moq) || 50),
+    leadTimeDays: Math.max(1, Number(input.leadTimeDays) || 15),
+    incoterm: input.incoterm,
+    notes: clampString(input.notes, 800),
+    status: 'submitted',
+  };
+
+  try {
+    await setDoc(doc(db, 'rfqs', input.rfqId, 'quotes', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchQuotesForRfq(rfqId: string): Promise<RfqQuote[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'rfqs', rfqId, 'quotes'), limit(30)));
+    return snap.docs.map((d) => d.data() as RfqQuote);
+  } catch (error) {
+    console.warn('Could not load RFQ quotes:', error);
+    return [];
+  }
+}
+
+export async function acceptRfqQuote(rfqId: string, quoteId: string): Promise<void> {
+  const quotePath = `rfqs/${rfqId}/quotes/${quoteId}`;
+  try {
+    await updateDoc(doc(db, 'rfqs', rfqId, 'quotes', quoteId), {
+      status: 'accepted',
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'rfqs', rfqId), {
+      status: 'awarded',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, quotePath);
+  }
+}
+
+// =========================================================================
+// Escrow Orders (Full 100% & 30/70 Split Payment B2B Milestones)
+// =========================================================================
+export async function createEscrowOrder(input: {
+  orderType: 'b2b_wholesale' | 'retail_express' | 'sample';
+  paymentPlan?: PaymentPlan;
+  settlementMethod?: SettlementMethod;
+  fxLockedCurrency?: CurrencyCode;
+  fxLockedRate?: number;
+  sampleCreditDeductedUsd?: number;
+  creditDueDate?: string;
+  buyerName: string;
+  buyerCountry: string;
+  shippingAddress: string;
+  supplierId: string;
+  supplierOwnerUid: string;
+  supplierName: string;
+  productId: string;
+  productTitle: string;
+  quantity: number;
+  unitPriceUsd: number;
+  freightUsd: number;
+  incoterm: OrderIncoterm;
+}): Promise<EscrowOrder> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để tạo đơn hàng.');
+  const id = sanitizeId('ord');
+  const orderCode = `VS-${Math.floor(100000 + Math.random() * 900000)}`;
+  const subtotal = Number((input.quantity * input.unitPriceUsd).toFixed(2));
+  const escrowFeeUsd = Number((subtotal * 0.015).toFixed(2));
+  const sampleDeduct = Math.max(0, Math.min(subtotal, Number((input.sampleCreditDeductedUsd || 0).toFixed(2))));
+  const totalUsd = Number(Math.max(0, subtotal - sampleDeduct + input.freightUsd + escrowFeeUsd).toFixed(2));
+  const paymentPlan: PaymentPlan =
+    input.paymentPlan || (input.orderType === 'b2b_wholesale' ? 'split_30_70' : 'full_100');
+  const settlementMethod: SettlementMethod =
+    input.settlementMethod || (paymentPlan === 'split_30_70' ? 'escrow_30_70' : 'escrow_vault');
+
+  const record: EscrowOrder = {
+    id,
+    orderCode,
+    orderType: input.orderType,
+    paymentPlan,
+    settlementMethod,
+    fxLockedCurrency: input.fxLockedCurrency || 'USD',
+    fxLockedRate: input.fxLockedRate && input.fxLockedRate > 0 ? input.fxLockedRate : 1,
+    tradeDocs: [],
+    depositPaidUsd: 0,
+    balancePaidUsd: 0,
+    sampleCreditDeductedUsd: sampleDeduct,
+    creditDueDate: clampString(input.creditDueDate || '', 40),
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Khách mua hàng', 120),
+    buyerCountry: clampString(input.buyerCountry || 'Việt Nam', 80),
+    shippingAddress: clampString(input.shippingAddress || 'Giao tại cảng / kho nhận', 300),
+    supplierId: input.supplierId,
+    supplierOwnerUid: input.supplierOwnerUid,
+    supplierName: clampString(input.supplierName, 160),
+    productId: input.productId,
+    productTitle: clampString(input.productTitle, 180),
+    quantity: Math.max(1, Math.round(input.quantity)),
+    unitPriceUsd: Number(input.unitPriceUsd.toFixed(2)),
+    freightUsd: Number(input.freightUsd.toFixed(2)),
+    escrowFeeUsd,
+    totalUsd,
+    incoterm: input.incoterm,
+    status: 'pending_deposit',
+    escrowStatus: 'awaiting_funds',
+    trackingNumber: '',
+    disputeReason: '',
+  };
+
+  try {
+    await setDoc(doc(db, 'orders', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `orders/${id}`);
+  }
+}
+
+export async function attachOrderTradeDoc(
+  order: EscrowOrder,
+  docEntry: string,
+): Promise<void> {
+  const path = `orders/${order.id}`;
+  const cleanEntry = clampString(docEntry, 80);
+  if (!cleanEntry) return;
+  const currentDocs = Array.isArray(order.tradeDocs) ? order.tradeDocs : [];
+  const nextDocs = [...currentDocs.filter((d) => d !== cleanEntry), cleanEntry].slice(0, 8);
+  try {
+    await updateDoc(doc(db, 'orders', order.id), {
+      tradeDocs: nextDocs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function bookQcInspection(input: {
+  order: EscrowOrder;
+  buyerName: string;
+  agency: QcAgency;
+  inspectionType: QcInspectionType;
+  scheduledDate: string;
+}): Promise<QcInspection> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để đặt lịch kiểm định.');
+  const id = sanitizeId('qc');
+  const path = `qc_inspections/${id}`;
+  const feeMap: Record<QcInspectionType, number> = {
+    psi_aql_25: 298,
+    loading_supervision: 248,
+    during_production: 268,
+  };
+
+  const record: QcInspection = {
+    id,
+    orderId: input.order.id,
+    orderCode: input.order.orderCode,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || input.order.buyerName, 120),
+    supplierId: input.order.supplierId,
+    supplierOwnerUid: input.order.supplierOwnerUid,
+    supplierName: clampString(input.order.supplierName, 160),
+    agency: input.agency,
+    inspectionType: input.inspectionType,
+    scheduledDate: clampString(input.scheduledDate, 40),
+    feeUsd: feeMap[input.inspectionType],
+    status: 'booked',
+    reportRef: '',
+    defectSummary: '',
+  };
+
+  try {
+    await setDoc(doc(db, 'qc_inspections', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateQcInspectionResult(
+  inspectionId: string,
+  status: 'passed' | 'action_required',
+  reportRef: string,
+  defectSummary: string,
+): Promise<void> {
+  const path = `qc_inspections/${inspectionId}`;
+  try {
+    await updateDoc(doc(db, 'qc_inspections', inspectionId), {
+      status,
+      reportRef: clampString(reportRef, 120),
+      defectSummary: clampString(defectSummary, 600),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function advanceEscrowOrder(
+  order: EscrowOrder,
+  action:
+    | { type: 'fund_full' }
+    | { type: 'fund_30_deposit' }
+    | { type: 'fund_70_balance' }
+    | { type: 'start_production' }
+    | { type: 'ship'; trackingNumber: string }
+    | { type: 'confirm_release' }
+    | { type: 'dispute'; reason: string }
+    | { type: 'admin_resolve'; resolution: 'completed' | 'refunded' },
+): Promise<void> {
+  const path = `orders/${order.id}`;
+  try {
+    const ref = doc(db, 'orders', order.id);
+    if (action.type === 'fund_full') {
+      await updateDoc(ref, {
+        status: 'escrow_funded',
+        escrowStatus: 'held_in_vault',
+        depositPaidUsd: order.totalUsd,
+        balancePaidUsd: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'fund_30_deposit') {
+      const dep30 = Number((order.totalUsd * 0.3).toFixed(2));
+      await updateDoc(ref, {
+        status: 'escrow_funded',
+        escrowStatus: 'partial_30_held',
+        depositPaidUsd: dep30,
+        balancePaidUsd: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'fund_70_balance') {
+      const bal70 = Number((order.totalUsd - (order.depositPaidUsd || order.totalUsd * 0.3)).toFixed(2));
+      await updateDoc(ref, {
+        escrowStatus: 'held_in_vault',
+        balancePaidUsd: Math.max(0, bal70),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'start_production') {
+      await updateDoc(ref, {
+        status: 'in_production',
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'ship') {
+      await updateDoc(ref, {
+        status: 'shipped',
+        trackingNumber: clampString(action.trackingNumber, 100),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'confirm_release') {
+      await updateDoc(ref, {
+        status: 'completed',
+        escrowStatus: 'released_to_supplier',
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'dispute') {
+      await updateDoc(ref, {
+        status: 'disputed',
+        escrowStatus: 'dispute_hold',
+        disputeReason: clampString(action.reason, 500),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (action.type === 'admin_resolve') {
+      await updateDoc(ref, {
+        status: action.resolution,
+        escrowStatus:
+          action.resolution === 'completed' ? 'released_to_supplier' : 'refunded_to_buyer',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// Inquiries & Live Trade Negotiation Chat Room
+// =========================================================================
+export async function createTradeInquiry(input: {
+  buyerName: string;
+  supplierId: string;
+  supplierOwnerUid: string;
+  supplierName: string;
+  productId: string;
+  productTitle: string;
+  subject: string;
+  message: string;
+}): Promise<TradeInquiry> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('inq');
+  const record: TradeInquiry = {
+    id,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Global Buyer', 120),
+    supplierId: input.supplierId,
+    supplierOwnerUid: input.supplierOwnerUid,
+    supplierName: clampString(input.supplierName, 160),
+    productId: clampString(input.productId, 128),
+    productTitle: clampString(input.productTitle, 180),
+    subject: clampString(input.subject, 180),
+    message: clampString(input.message, 1200),
+    supplierReply: '',
+    status: 'open',
+  };
+
+  try {
+    await setDoc(doc(db, 'inquiries', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `inquiries/${id}`);
+  }
+}
+
+export async function replyToInquiry(inquiryId: string, reply: string): Promise<void> {
+  const path = `inquiries/${inquiryId}`;
+  try {
+    await updateDoc(doc(db, 'inquiries', inquiryId), {
+      supplierReply: clampString(reply, 1200),
+      status: 'replied',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeToInquiryMessages(
+  inquiryId: string,
+  onMessages: (msgs: InquiryMessage[]) => void,
+): () => void {
+  const path = `inquiries/${inquiryId}/messages`;
+  const q = query(
+    collection(db, 'inquiries', inquiryId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onMessages(snap.docs.map((d) => d.data() as InquiryMessage));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function sendInquiryMessage(input: {
+  inquiryId: string;
+  senderName: string;
+  senderRole: 'buyer' | 'supplier' | 'admin';
+  body: string;
+  offerUnitPriceUsd?: number;
+  offerQty?: number;
+}): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('msg');
+  const path = `inquiries/${input.inquiryId}/messages/${id}`;
+
+  try {
+    await setDoc(doc(db, 'inquiries', input.inquiryId, 'messages', id), {
+      id,
+      inquiryId: input.inquiryId,
+      senderUid: uid,
+      senderName: clampString(input.senderName, 120),
+      senderRole: input.senderRole,
+      body: clampString(input.body, 1200),
+      offerUnitPriceUsd: Math.max(0, Number(input.offerUnitPriceUsd) || 0),
+      offerQty: Math.max(0, Number(input.offerQty) || 0),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+// =========================================================================
+// Live Video Factory Audit Tours
+// =========================================================================
+export async function bookFactoryTour(input: {
+  buyerName: string;
+  buyerCountry: string;
+  supplier: SupplierStorefront;
+  preferredDate: string;
+  preferredSlot: string;
+  focusArea: TourFocusArea;
+  notes: string;
+}): Promise<FactoryTour> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('tour');
+  const path = `factory_tours/${id}`;
+
+  const record: FactoryTour = {
+    id,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName, 120),
+    buyerCountry: clampString(input.buyerCountry || 'International', 80),
+    supplierId: input.supplier.id,
+    supplierOwnerUid: input.supplier.ownerUid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    preferredDate: clampString(input.preferredDate, 40),
+    preferredSlot: clampString(input.preferredSlot, 60),
+    focusArea: input.focusArea,
+    notes: clampString(input.notes, 600),
+    meetingCode: '',
+    status: 'requested',
+  };
+
+  try {
+    await setDoc(doc(db, 'factory_tours', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFactoryTour(
+  tourId: string,
+  status: 'confirmed' | 'completed' | 'cancelled',
+  meetingCode?: string,
+): Promise<void> {
+  const path = `factory_tours/${tourId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof meetingCode === 'string') {
+      payload.meetingCode = clampString(meetingCode, 160);
+    }
+    await updateDoc(doc(db, 'factory_tours', tourId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// Group-Buy MOQ Pools & Dropshipping Sync
+// =========================================================================
+export async function createGroupBuyPool(product: ProductListing, initialQty: number): Promise<GroupBuyPool> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('gb');
+  const path = `group_buys/${id}`;
+  const qty = Math.max(1, Math.min(product.moq - 1, initialQty));
+
+  const record: GroupBuyPool = {
+    id,
+    creatorUid: uid,
+    productId: product.id,
+    productTitle: clampString(product.title, 180),
+    supplierId: product.supplierId,
+    supplierName: clampString(product.supplierName, 160),
+    imageUrl: product.imageUrl,
+    targetMoq: Math.max(2, product.moq),
+    pledgedQty: qty,
+    participantCount: 1,
+    unit: clampString(product.unit, 30),
+    retailPriceUsd: product.retailPriceUsd,
+    groupPriceUsd: Math.min(product.retailPriceUsd, product.tier1PriceUsd),
+    status: 'open',
+  };
+
+  try {
+    await setDoc(doc(db, 'group_buys', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function joinGroupBuyPool(pool: GroupBuyPool, addQty: number): Promise<void> {
+  const path = `group_buys/${pool.id}`;
+  const nextQty = pool.pledgedQty + Math.max(1, addQty);
+  const nextStatus = nextQty >= pool.targetMoq ? 'moq_reached' : 'open';
+  try {
+    await updateDoc(doc(db, 'group_buys', pool.id), {
+      pledgedQty: nextQty,
+      participantCount: pool.participantCount + 1,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveDropshipListing(
+  product: ProductListing,
+  markupPct: number,
+  storeChannel: DropshipChannel,
+): Promise<DropshipListing> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const id = sanitizeId('ds');
+  const path = `dropship_listings/${id}`;
+  const clampedMarkup = Math.min(500, Math.max(0, Number(markupPct) || 40));
+  const resellPriceUsd = Number((product.retailPriceUsd * (1 + clampedMarkup / 100)).toFixed(2));
+
+  const record: DropshipListing = {
+    id,
+    resellerUid: uid,
+    productId: product.id,
+    productTitle: clampString(product.title, 180),
+    supplierName: clampString(product.supplierName, 160),
+    imageUrl: product.imageUrl,
+    factoryCostUsd: product.retailPriceUsd,
+    markupPct: clampedMarkup,
+    resellPriceUsd,
+    storeChannel,
+  };
+
+  try {
+    await setDoc(doc(db, 'dropship_listings', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteDropshipListing(listingId: string): Promise<void> {
+  const path = `dropship_listings/${listingId}`;
+  try {
+    await deleteDoc(doc(db, 'dropship_listings', listingId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =========================================================================
+// Net-30 / Net-60 Verified Buyer Trade Credit Line
+// =========================================================================
+export async function applyTradeCreditLine(input: {
+  existingCredit: TradeCreditLine | null;
+  buyerName: string;
+  companyName: string;
+  country: string;
+  taxId: string;
+  annualImportUsd: string;
+  requestedLimitUsd: number;
+  termDays: 30 | 60;
+}): Promise<TradeCreditLine> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để đăng ký hạn mức công nợ.');
+  const path = `credit_lines/${uid}`;
+  const reqLimit = Math.min(5000000, Math.max(1000, Math.round(Number(input.requestedLimitUsd) || 25000)));
+
+  const record: TradeCreditLine = {
+    id: uid,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Doanh nghiệp mua hàng', 120),
+    companyName: clampString(input.companyName, 160),
+    country: clampString(input.country || 'Việt Nam', 80),
+    taxId: clampString(input.taxId, 60),
+    annualImportUsd: clampString(input.annualImportUsd || '$200k – $1M', 60),
+    requestedLimitUsd: reqLimit,
+    approvedLimitUsd: 0,
+    usedLimitUsd: 0,
+    termDays: input.termDays,
+    status: 'pending',
+    reviewNotes: '',
+  };
+
+  try {
+    if (input.existingCredit) {
+      await updateDoc(doc(db, 'credit_lines', uid), {
+        companyName: record.companyName,
+        country: record.country,
+        taxId: record.taxId,
+        annualImportUsd: record.annualImportUsd,
+        requestedLimitUsd: record.requestedLimitUsd,
+        termDays: record.termDays,
+        status: 'pending',
+        approvedLimitUsd: 0,
+        usedLimitUsd: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'credit_lines', uid), {
+        ...record,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function drawTradeCredit(creditLine: TradeCreditLine, amountUsd: number): Promise<void> {
+  const path = `credit_lines/${creditLine.id}`;
+  const nextUsed = Number((creditLine.usedLimitUsd + Math.max(0, amountUsd)).toFixed(2));
+  if (nextUsed > creditLine.approvedLimitUsd) {
+    throw new Error('Giá trị đơn hàng vượt quá hạn mức công nợ khả dụng.');
+  }
+  try {
+    await updateDoc(doc(db, 'credit_lines', creditLine.id), {
+      usedLimitUsd: nextUsed,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function reviewTradeCreditAsAdmin(
+  creditId: string,
+  input: {
+    approvedLimitUsd: number;
+    usedLimitUsd: number;
+    termDays: 30 | 60;
+    status: TradeCreditLine['status'];
+    reviewNotes: string;
+  },
+): Promise<void> {
+  const path = `credit_lines/${creditId}`;
+  try {
+    await updateDoc(doc(db, 'credit_lines', creditId), {
+      approvedLimitUsd: Math.min(5000000, Math.max(0, Math.round(input.approvedLimitUsd))),
+      usedLimitUsd: Math.min(5000000, Math.max(0, Number(input.usedLimitUsd.toFixed(2)))),
+      termDays: input.termDays,
+      status: input.status,
+      reviewNotes: clampString(input.reviewNotes, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// Private Saved Supplier Watchlist & Price Alert Notebook
+// =========================================================================
+export async function saveSupplierToWatchlist(input: {
+  supplier: SupplierStorefront;
+  tag?: WatchlistTag;
+  privateNotes?: string;
+  priceAlertEnabled?: boolean;
+  targetFobUsd?: number;
+}): Promise<SupplierWatchlistItem> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để lưu nhà cung cấp vào sổ tay.');
+  const id = sanitizeId('wl');
+  const path = `supplier_watchlist/${id}`;
+
+  const record: SupplierWatchlistItem = {
+    id,
+    buyerUid: uid,
+    supplierId: input.supplier.id,
+    supplierName: clampString(input.supplier.companyName, 160),
+    supplierProvince: clampString(input.supplier.province, 80),
+    mainCategory: input.supplier.mainCategory,
+    tag: input.tag || 'priority',
+    privateNotes: clampString(input.privateNotes || '', 600),
+    priceAlertEnabled: Boolean(input.priceAlertEnabled),
+    targetFobUsd: Math.max(0, Number(input.targetFobUsd) || 0),
+  };
+
+  try {
+    await setDoc(doc(db, 'supplier_watchlist', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSupplierWatchlistItem(
+  watchId: string,
+  patch: {
+    tag: WatchlistTag;
+    privateNotes: string;
+    priceAlertEnabled: boolean;
+    targetFobUsd: number;
+  },
+): Promise<void> {
+  const path = `supplier_watchlist/${watchId}`;
+  try {
+    await updateDoc(doc(db, 'supplier_watchlist', watchId), {
+      tag: patch.tag,
+      privateNotes: clampString(patch.privateNotes, 600),
+      priceAlertEnabled: Boolean(patch.priceAlertEnabled),
+      targetFobUsd: Math.max(0, Number(patch.targetFobUsd) || 0),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeSupplierWatchlistItem(watchId: string): Promise<void> {
+  const path = `supplier_watchlist/${watchId}`;
+  try {
+    await deleteDoc(doc(db, 'supplier_watchlist', watchId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =========================================================================
+// Consolidated Workspace Fetcher
+// =========================================================================
+export async function fetchWorkspaceData(uid: string, isAdmin: boolean): Promise<{
+  myBuyerOrders: EscrowOrder[];
+  mySupplierOrders: EscrowOrder[];
+  allOrders: EscrowOrder[];
+  mySuppliers: SupplierStorefront[];
+  allSuppliers: SupplierStorefront[];
+  myProducts: ProductListing[];
+  allProducts: ProductListing[];
+  myRfqs: RfqRequest[];
+  myBuyerInquiries: TradeInquiry[];
+  mySupplierInquiries: TradeInquiry[];
+  myBuyerTours: FactoryTour[];
+  mySupplierTours: FactoryTour[];
+  myBuyerQc: QcInspection[];
+  mySupplierQc: QcInspection[];
+  allQc: QcInspection[];
+  myDropshipListings: DropshipListing[];
+  myCreditLine: TradeCreditLine | null;
+  allCreditLines: TradeCreditLine[];
+  myWatchlist: SupplierWatchlistItem[];
+  allUsers: UserProfile[];
+}> {
+  const [
+    buyerOrdersSnap,
+    supplierOrdersSnap,
+    mySupSnap,
+    myProdSnap,
+    myRfqSnap,
+    buyerInqSnap,
+    supInqSnap,
+    buyerTourSnap,
+    supTourSnap,
+    buyerQcSnap,
+    supQcSnap,
+    dropshipSnap,
+    myCreditSnap,
+    myWatchlistSnap,
+  ] = await Promise.all([
+    getDocs(query(collection(db, 'orders'), where('buyerUid', '==', uid), limit(40))),
+    getDocs(query(collection(db, 'orders'), where('supplierOwnerUid', '==', uid), limit(40))),
+    getDocs(query(collection(db, 'suppliers'), where('ownerUid', '==', uid), limit(20))),
+    getDocs(query(collection(db, 'products'), where('supplierOwnerUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'rfqs'), where('buyerUid', '==', uid), limit(30))),
+    getDocs(query(collection(db, 'inquiries'), where('buyerUid', '==', uid), limit(30))),
+    getDocs(query(collection(db, 'inquiries'), where('supplierOwnerUid', '==', uid), limit(30))),
+    getDocs(query(collection(db, 'factory_tours'), where('buyerUid', '==', uid), limit(25))),
+    getDocs(query(collection(db, 'factory_tours'), where('supplierOwnerUid', '==', uid), limit(25))),
+    getDocs(query(collection(db, 'qc_inspections'), where('buyerUid', '==', uid), limit(30))),
+    getDocs(query(collection(db, 'qc_inspections'), where('supplierOwnerUid', '==', uid), limit(30))),
+    getDocs(query(collection(db, 'dropship_listings'), where('resellerUid', '==', uid), limit(40))),
+    getDocs(query(collection(db, 'credit_lines'), where('buyerUid', '==', uid), limit(1))),
+    getDocs(query(collection(db, 'supplier_watchlist'), where('buyerUid', '==', uid), limit(40))),
+  ]);
+
+  let allOrders: EscrowOrder[] = [];
+  let allSuppliers: SupplierStorefront[] = [];
+  let allProducts: ProductListing[] = [];
+  let allUsers: UserProfile[] = [];
+  let allQc: QcInspection[] = [];
+  let allCreditLines: TradeCreditLine[] = [];
+
+  if (isAdmin) {
+    const [aOrd, aSup, aProd, aUsr, aQc, aCred] = await Promise.all([
+      getDocs(query(collection(db, 'orders'), limit(60))),
+      getDocs(query(collection(db, 'suppliers'), limit(60))),
+      getDocs(query(collection(db, 'products'), limit(60))),
+      getDocs(query(collection(db, 'users'), limit(60))),
+      getDocs(query(collection(db, 'qc_inspections'), limit(60))),
+      getDocs(query(collection(db, 'credit_lines'), limit(60))),
+    ]);
+    allOrders = aOrd.docs.map((d) => d.data() as EscrowOrder);
+    allSuppliers = aSup.docs.map((d) => d.data() as SupplierStorefront);
+    allProducts = aProd.docs.map((d) => d.data() as ProductListing);
+    allUsers = aUsr.docs.map((d) => d.data() as UserProfile);
+    allQc = aQc.docs.map((d) => d.data() as QcInspection);
+    allCreditLines = aCred.docs.map((d) => d.data() as TradeCreditLine);
+  }
+
+  return {
+    myBuyerOrders: buyerOrdersSnap.docs.map((d) => d.data() as EscrowOrder),
+    mySupplierOrders: supplierOrdersSnap.docs.map((d) => d.data() as EscrowOrder),
+    allOrders,
+    mySuppliers: mySupSnap.docs.map((d) => d.data() as SupplierStorefront),
+    allSuppliers,
+    myProducts: myProdSnap.docs.map((d) => d.data() as ProductListing),
+    allProducts,
+    myRfqs: myRfqSnap.docs.map((d) => d.data() as RfqRequest),
+    myBuyerInquiries: buyerInqSnap.docs.map((d) => d.data() as TradeInquiry),
+    mySupplierInquiries: supInqSnap.docs.map((d) => d.data() as TradeInquiry),
+    myBuyerTours: buyerTourSnap.docs.map((d) => d.data() as FactoryTour),
+    mySupplierTours: supTourSnap.docs.map((d) => d.data() as FactoryTour),
+    myBuyerQc: buyerQcSnap.docs.map((d) => d.data() as QcInspection),
+    mySupplierQc: supQcSnap.docs.map((d) => d.data() as QcInspection),
+    allQc,
+    myDropshipListings: dropshipSnap.docs.map((d) => d.data() as DropshipListing),
+    myCreditLine: myCreditSnap.docs[0] ? (myCreditSnap.docs[0].data() as TradeCreditLine) : null,
+    allCreditLines,
+    myWatchlist: myWatchlistSnap.docs.map((d) => d.data() as SupplierWatchlistItem),
+    allUsers,
+  };
+}
+
+export async function updateUserRoleAsAdmin(
+  targetUser: UserProfile,
+  newRole: UserRole,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), {
+      role: newRole,
+      updatedAt: serverTimestamp(),
+    });
+    if (newRole === 'admin') {
+      await setDoc(doc(db, 'admins', targetUser.uid), {
+        uid: targetUser.uid,
+        email: targetUser.email,
+        grantedBy: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else if (targetUser.uid !== uid) {
+      try {
+        await deleteDoc(doc(db, 'admins', targetUser.uid));
+      } catch {
+        // Admin record might not exist
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+// =========================================================================
+// Real-Time RFQ-to-Qualified-Supplier Routing & Push Notifications
+// =========================================================================
+export async function dispatchRfqMatchesToSuppliers(
+  rfq: RfqRequest,
+  matches: Array<{
+    supplier: SupplierStorefront;
+    score: number;
+    reasons: string[];
+  }>,
+): Promise<RfqSupplierMatch[]> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || matches.length === 0) return [];
+
+  const batch = writeBatch(db);
+  const records: RfqSupplierMatch[] = [];
+
+  for (const m of matches.slice(0, 10)) {
+    const cleanRfq = rfq.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    const cleanSup = m.supplier.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    const id = `match_${cleanRfq}_${cleanSup}`;
+    const record: RfqSupplierMatch = {
+      id,
+      rfqId: rfq.id,
+      rfqTitle: clampString(rfq.title, 200),
+      rfqCategory: rfq.category,
+      buyerUid: rfq.buyerUid || uid,
+      buyerName: clampString(rfq.buyerName || 'Doanh nghiệp mua hàng', 120),
+      buyerCountry: clampString(rfq.buyerCountry || 'Việt Nam', 80),
+      targetQty: Math.max(1, Math.round(rfq.targetQty)),
+      unit: clampString(rfq.unit || 'kg', 30),
+      targetPriceUsd: Math.max(0, Number(rfq.targetPriceUsd) || 0),
+      incoterm: rfq.incoterm,
+      destinationPort: clampString(rfq.destinationPort || '', 120),
+      supplierId: m.supplier.id,
+      supplierOwnerUid: m.supplier.ownerUid,
+      supplierName: clampString(m.supplier.companyName, 160),
+      matchScore: Math.min(100, Math.max(0, Math.round(m.score))),
+      matchReasons: m.reasons.slice(0, 6).map((r) => clampString(r, 120)),
+      status: 'pushed',
+      isRead: false,
+    };
+    records.push(record);
+    batch.set(doc(db, 'rfq_matches', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+    return records;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'rfq_matches');
+  }
+}
+
+export function subscribeToIncomingRfqMatches(
+  uid: string,
+  isAdmin: boolean,
+  onMatches: (items: RfqSupplierMatch[]) => void,
+  onNewAlert?: (item: RfqSupplierMatch) => void,
+): () => void {
+  const seenIds = new Set<string>();
+  let initialized = false;
+
+  const q = isAdmin
+    ? query(collection(db, 'rfq_matches'), limit(40))
+    : query(collection(db, 'rfq_matches'), where('supplierOwnerUid', '==', uid), limit(30));
+
+  const unsubPrimary = onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as RfqSupplierMatch);
+      // Sort newest first by createdAt seconds if available
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds || 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds || 0;
+        return tb - ta;
+      });
+
+      if (initialized && onNewAlert) {
+        for (const change of snap.docChanges()) {
+          if (change.type === 'added') {
+            const item = change.doc.data() as RfqSupplierMatch;
+            if (!seenIds.has(item.id) && !item.isRead) {
+              onNewAlert(item);
+            }
+          }
+        }
+      }
+
+      list.forEach((item) => seenIds.add(item.id));
+      initialized = true;
+      onMatches(list);
+    },
+    (err) => {
+      console.warn('RFQ matches subscription warning:', err);
+    },
+  );
+
+  return () => unsubPrimary();
+}
+
+export async function markRfqMatchStatus(
+  matchId: string,
+  status: RfqSupplierMatch['status'],
+  isRead: boolean,
+): Promise<void> {
+  const path = `rfq_matches/${matchId}`;
+  try {
+    await updateDoc(doc(db, 'rfq_matches', matchId), {
+      status,
+      isRead,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// Live Timed Reverse Auctions (Đấu giá ngược theo khung giờ)
+// =========================================================================
+export function getDemoReverseAuctions(): ReverseAuction[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'auc_demo_coffee_30m',
+      buyerUid: 'demo_buyer_eu',
+      buyerName: 'Nordic Roasters GmbH',
+      buyerCountry: 'Đức (EU)',
+      title: '18.000 kg Cà phê Robusta Fine Đắk Lắk Sàn 18 · Chuẩn EUDR & HACCP',
+      category: 'agri_coffee',
+      targetQty: 18000,
+      unit: 'kg',
+      incoterm: 'FOB',
+      destinationPort: 'Cảng Hamburg, Đức',
+      startCeilingUsd: 5.4,
+      currentBestUsd: 4.92,
+      leadingSupplierId: 'sup_daklak_roastery',
+      leadingSupplierOwnerUid: 'seed_owner_roastery',
+      leadingSupplierName: 'Highland Roar Coffee Export JSC',
+      bidCount: 5,
+      endsAtMs: now + 26 * 60 * 1000,
+      status: 'live',
+      specsSummary: 'Độ ẩm <=12.5%, tỷ lệ đen vỡ <=0.5%, đóng bao đay 60kg hoặc túi kraft van 1 chiều.',
+      isDemo: true,
+    },
+    {
+      id: 'auc_demo_acacia_45m',
+      buyerUid: 'demo_buyer_us',
+      buyerName: 'Pacific Living Hospitality LLC',
+      buyerCountry: 'Hoa Kỳ',
+      title: '450 Bộ bàn ăn gỗ Keo (Acacia) chuẩn FSC 100% đóng container 40HC',
+      category: 'wood_furniture',
+      targetQty: 450,
+      unit: 'bộ',
+      incoterm: 'FOB',
+      destinationPort: 'Los Angeles, Hoa Kỳ',
+      startCeilingUsd: 198,
+      currentBestUsd: 179.5,
+      leadingSupplierId: 'sup_binhduong_acacia',
+      leadingSupplierOwnerUid: 'seed_owner_furniture',
+      leadingSupplierName: 'Bình Dương Acacia & Rattan Craft Ltd.',
+      bidCount: 4,
+      endsAtMs: now + 42 * 60 * 1000,
+      status: 'live',
+      specsSummary: 'Gỗ sấy độ ẩm 10–12%, sơn dầu thực vật ngoài trời, đóng gói phẳng KD xuất Mỹ.',
+      isDemo: true,
+    },
+    {
+      id: 'auc_demo_cnc_60m',
+      buyerUid: 'demo_buyer_jp',
+      buyerName: 'Kansai Mechatronics Co., Ltd.',
+      buyerCountry: 'Nhật Bản',
+      title: '2.500 Vỏ tản nhiệt nhôm 6061 phay CNC 5 trục dung sai +/-0.005mm',
+      category: 'cnc_electronics',
+      targetQty: 2500,
+      unit: 'chiếc',
+      incoterm: 'CIF',
+      destinationPort: 'Tokyo / Yokohama, Nhật Bản',
+      startCeilingUsd: 26.5,
+      currentBestUsd: 23.8,
+      leadingSupplierId: 'sup_bacninh_apex_cnc',
+      leadingSupplierOwnerUid: 'seed_owner_cnc',
+      leadingSupplierName: 'Bắc Ninh Apex CNC Precision Co.',
+      bidCount: 3,
+      endsAtMs: now + 54 * 60 * 1000,
+      status: 'live',
+      specsSummary: 'Anodize đen mờ tiêu chuẩn RoHS, kèm biên bản đo tọa độ CMM từng lô.',
+      isDemo: true,
+    },
+  ];
+}
+
+export async function createReverseAuction(input: {
+  buyerName: string;
+  buyerCountry: string;
+  title: string;
+  category: ProductCategory;
+  targetQty: number;
+  unit: string;
+  incoterm: Incoterm;
+  destinationPort: string;
+  startCeilingUsd: number;
+  durationMinutes: number;
+  specsSummary: string;
+}): Promise<ReverseAuction> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để mở phiên đấu giá ngược.');
+  const id = sanitizeId('auc');
+  const ceiling = Number(Math.max(0.01, Number(input.startCeilingUsd) || 10).toFixed(2));
+  const durationMs = Math.min(180, Math.max(10, Number(input.durationMinutes) || 30)) * 60 * 1000;
+
+  const record: ReverseAuction = {
+    id,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Doanh nghiệp mua hàng', 120),
+    buyerCountry: clampString(input.buyerCountry || 'Việt Nam', 80),
+    title: clampString(input.title, 200),
+    category: input.category,
+    targetQty: Math.max(1, Math.round(input.targetQty)),
+    unit: clampString(input.unit || 'kg', 30),
+    incoterm: input.incoterm,
+    destinationPort: clampString(input.destinationPort || '', 120),
+    startCeilingUsd: ceiling,
+    currentBestUsd: ceiling,
+    leadingSupplierId: '',
+    leadingSupplierOwnerUid: '',
+    leadingSupplierName: '',
+    bidCount: 0,
+    endsAtMs: Date.now() + durationMs,
+    status: 'live',
+    specsSummary: clampString(input.specsSummary || '', 600),
+  };
+
+  try {
+    await setDoc(doc(db, 'reverse_auctions', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `reverse_auctions/${id}`);
+  }
+}
+
+export async function placeReverseAuctionBid(input: {
+  auction: ReverseAuction;
+  supplier: SupplierStorefront;
+  bidPriceUsd: number;
+  leadTimeDays: number;
+  notes: string;
+}): Promise<ReverseAuctionBid> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Vui lòng đăng nhập để tham gia hạ giá.');
+  const nextPrice = Number(input.bidPriceUsd.toFixed(2));
+  if (nextPrice <= 0 || nextPrice >= input.auction.currentBestUsd) {
+    throw new Error('Mức giá mới phải thấp hơn giá dẫn đầu hiện tại.');
+  }
+
+  const bidId = sanitizeId('bid');
+  const bidRecord: ReverseAuctionBid = {
+    id: bidId,
+    auctionId: input.auction.id,
+    supplierId: input.supplier.id,
+    supplierOwnerUid: uid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    bidPriceUsd: nextPrice,
+    leadTimeDays: Math.min(365, Math.max(1, Math.round(input.leadTimeDays || 14))),
+    notes: clampString(input.notes || '', 300),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'reverse_auctions', input.auction.id, 'bids', bidId), {
+    ...bidRecord,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'reverse_auctions', input.auction.id), {
+    currentBestUsd: nextPrice,
+    leadingSupplierId: input.supplier.id,
+    leadingSupplierOwnerUid: uid,
+    leadingSupplierName: clampString(input.supplier.companyName, 160),
+    bidCount: input.auction.bidCount + 1,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return bidRecord;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `reverse_auctions/${input.auction.id}/bids/${bidId}`);
+  }
+}
+
+export async function awardReverseAuction(auctionId: string): Promise<void> {
+  const path = `reverse_auctions/${auctionId}`;
+  try {
+    await updateDoc(doc(db, 'reverse_auctions', auctionId), {
+      status: 'awarded',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeToReverseAuctions(
+  onUpdate: (items: ReverseAuction[]) => void,
+): () => void {
+  const q = query(collection(db, 'reverse_auctions'), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const liveItems = snap.docs.map((d) => d.data() as ReverseAuction);
+      liveItems.sort((a, b) => b.endsAtMs - a.endsAtMs);
+      onUpdate(liveItems);
+    },
+    (err) => {
+      console.warn('Reverse auctions subscription warning:', err);
+    },
+  );
+}
+
+export function subscribeToAuctionBids(
+  auctionId: string,
+  onBids: (bids: ReverseAuctionBid[]) => void,
+): () => void {
+  const q = query(
+    collection(db, 'reverse_auctions', auctionId, 'bids'),
+    orderBy('createdAt', 'desc'),
+    limit(20),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onBids(snap.docs.map((d) => d.data() as ReverseAuctionBid));
+    },
+    (err) => {
+      console.warn('Auction bids subscription warning:', err);
+    },
+  );
+}
+
+// =========================================================================
+// 15. LCL Container Consolidation Hub (/lcl_pools/{poolId})
+// =========================================================================
+export function getDemoLclPools(): LclConsolidationPool[] {
+  return [
+    {
+      id: 'demo_lcl_rotterdam',
+      creatorUid: 'demo_buyer_eu',
+      originPort: 'Cảng Cát Lái (TP.HCM)',
+      destinationPort: 'Cảng Rotterdam (Hà Lan)',
+      destinationRegion: 'Châu Âu (EVFTA)',
+      containerType: '40HC',
+      capacityCbm: 68,
+      bookedCbm: 48.5,
+      participantCount: 6,
+      soloRatePerCbmUsd: 168,
+      sharedRatePerCbmUsd: 102,
+      departureDate: '2026-12-26',
+      transitDays: 28,
+      vesselName: 'MSC ANNA · Voy 652W',
+      status: 'filling_fast',
+      isDemo: true,
+    },
+    {
+      id: 'demo_lcl_la',
+      creatorUid: 'demo_buyer_us',
+      originPort: 'Cảng Cái Mép – Thị Vải',
+      destinationPort: 'Cảng Los Angeles (Mỹ)',
+      destinationRegion: 'Bắc Mỹ (US West)',
+      containerType: '40HC',
+      capacityCbm: 68,
+      bookedCbm: 39,
+      participantCount: 4,
+      soloRatePerCbmUsd: 195,
+      sharedRatePerCbmUsd: 124,
+      departureDate: '2026-12-28',
+      transitDays: 19,
+      vesselName: 'ONE INNOVATION · Voy 108E',
+      status: 'open',
+      isDemo: true,
+    },
+    {
+      id: 'demo_lcl_tokyo',
+      creatorUid: 'demo_buyer_jp',
+      originPort: 'Cảng Lạch Huyện (Hải Phòng)',
+      destinationPort: 'Cảng Tokyo (Nhật Bản)',
+      destinationRegion: 'Đông Á (CPTPP)',
+      containerType: '20GP',
+      capacityCbm: 28,
+      bookedCbm: 21.5,
+      participantCount: 5,
+      soloRatePerCbmUsd: 112,
+      sharedRatePerCbmUsd: 72,
+      departureDate: '2026-12-24',
+      transitDays: 9,
+      vesselName: 'WAN HAI 325 · Voy N044',
+      status: 'filling_fast',
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToLclPools(
+  onUpdate: (items: LclConsolidationPool[]) => void,
+): () => void {
+  const q = query(collection(db, 'lcl_pools'), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as LclConsolidationPool));
+    },
+    (err) => {
+      console.warn('LCL pools subscription warning:', err);
+    },
+  );
+}
+
+export async function createLclPool(input: {
+  originPort: string;
+  destinationPort: string;
+  destinationRegion: string;
+  containerType: '20GP' | '40HC';
+  initialCbm: number;
+  soloRatePerCbmUsd: number;
+  departureDate: string;
+  transitDays: number;
+  vesselName: string;
+}): Promise<LclConsolidationPool> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `lcl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const capacityCbm = input.containerType === '40HC' ? 68 : 28;
+  const bookedCbm = Math.min(capacityCbm, Math.max(1, Number(input.initialCbm) || 2));
+  const soloRate = Math.max(40, Number(input.soloRatePerCbmUsd) || 140);
+  const sharedRate = Number((soloRate * 0.68).toFixed(2));
+  const fillPct = bookedCbm / capacityCbm;
+  const status: LclConsolidationPool['status'] = fillPct >= 0.7 ? 'filling_fast' : 'open';
+
+  const record: LclConsolidationPool = {
+    id,
+    creatorUid: uid,
+    originPort: clampString(input.originPort, 120),
+    destinationPort: clampString(input.destinationPort, 120),
+    destinationRegion: clampString(input.destinationRegion, 80),
+    containerType: input.containerType,
+    capacityCbm,
+    bookedCbm,
+    participantCount: 1,
+    soloRatePerCbmUsd: soloRate,
+    sharedRatePerCbmUsd: sharedRate,
+    departureDate: clampString(input.departureDate, 40),
+    transitDays: Math.max(1, Math.min(120, Math.round(input.transitDays || 18))),
+    vesselName: clampString(input.vesselName, 120),
+    status,
+  };
+
+  try {
+    await setDoc(doc(db, 'lcl_pools', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `lcl_pools/${id}`);
+  }
+}
+
+export async function bookLclSlot(input: {
+  pool: LclConsolidationPool;
+  buyerName: string;
+  cargoSummary: string;
+  hsCode: string;
+  cbm: number;
+}): Promise<LclSlotBooking> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+  if (input.pool.isDemo) {
+    throw new Error('Hãy mở chuyến ghép container mới hoặc chọn chuyến trực tiếp để đặt chỗ.');
+  }
+
+  const remaining = Number((input.pool.capacityCbm - input.pool.bookedCbm).toFixed(2));
+  const cbm = Number(Math.max(0.5, Math.min(remaining, Number(input.cbm) || 1)).toFixed(2));
+  if (cbm <= 0 || input.pool.bookedCbm + cbm > input.pool.capacityCbm) {
+    throw new Error('Không đủ thể tích CBM trống trong container này.');
+  }
+
+  const nextBooked = Number((input.pool.bookedCbm + cbm).toFixed(2));
+  const fillRatio = nextBooked / input.pool.capacityCbm;
+  const discountFactor = fillRatio >= 0.8 ? 0.58 : fillRatio >= 0.55 ? 0.63 : 0.68;
+  const nextSharedRate = Number(
+    Math.min(input.pool.sharedRatePerCbmUsd, input.pool.soloRatePerCbmUsd * discountFactor).toFixed(2),
+  );
+  const nextStatus: LclConsolidationPool['status'] =
+    nextBooked >= input.pool.capacityCbm - 0.5
+      ? 'sealed'
+      : fillRatio >= 0.7
+        ? 'filling_fast'
+        : 'open';
+
+  const bookingId = `lclb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const booking: LclSlotBooking = {
+    id: bookingId,
+    poolId: input.pool.id,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Doanh nghiệp nhập khẩu', 120),
+    cargoSummary: clampString(input.cargoSummary, 200),
+    hsCode: clampString(input.hsCode || '0901.11', 24),
+    cbm,
+    estimatedFreightUsd: Number((cbm * nextSharedRate).toFixed(2)),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'lcl_pools', input.pool.id, 'bookings', bookingId), {
+    ...booking,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'lcl_pools', input.pool.id), {
+    bookedCbm: nextBooked,
+    participantCount: input.pool.participantCount + 1,
+    sharedRatePerCbmUsd: nextSharedRate,
+    status: nextStatus,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return booking;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `lcl_pools/${input.pool.id}/bookings/${bookingId}`);
+  }
+}
+
+// =========================================================================
+// 16. QR Export Digital Product Passports (/product_passports/{passportId})
+// =========================================================================
+export function getDemoPassports(): DigitalProductPassport[] {
+  return [
+    {
+      id: 'demo_dpp_coffee_eu',
+      batchCode: 'VN-DPP-2026-DL089',
+      issuerUid: 'demo_factory',
+      supplierId: 'sup_highland_coffee',
+      supplierName: 'Nông sản Xuất khẩu Cao Nguyên Đắk Lắk',
+      productId: 'prod_robusta_honey',
+      productTitle: 'Cà phê Nhân Robusta Chế biến Mật ong (Sàng 18 · Chuẩn EU)',
+      originProvince: 'Cư M’gar, Đắk Lắk',
+      originGeo: '12.8214° N, 108.0789° E',
+      harvestOrProdDate: '2026-11-18',
+      carbonKgPerUnit: 1.42,
+      cbamCompliant: true,
+      eudrVerified: true,
+      qcReportRef: 'SGS-VN-2026-88412 (Độ ẩm 12.1%, Tạp chất 0.1%)',
+      certifications: ['EUDR Polygon Verified', 'Rainforest Alliance', 'ISO 22000', 'EVFTA C/O EUR.1'],
+      traceSteps: [
+        'Thu hoạch trái chín 95% tại vùng trồng Cư M’gar (GPS đã định vị vệ tinh EUDR)',
+        'Chế biến mật ong & phơi giàn năng lượng mặt trời 14 ngày',
+        'Kiểm định độc lập SGS Việt Nam — đạt chuẩn độ ẩm 12.1% & không Ochratoxin A',
+        'Đóng bao GrainPro 60kg, niêm phong container tại Cảng Cát Lái đi Rotterdam',
+      ],
+      isDemo: true,
+    },
+    {
+      id: 'demo_dpp_wood_fsc',
+      batchCode: 'VN-DPP-2026-BD412',
+      issuerUid: 'demo_factory',
+      supplierId: 'sup_binhduong_wood',
+      supplierName: 'Nội thất Xuất khẩu Bình Dương FSC',
+      productId: 'prod_acacia_dining',
+      productTitle: 'Bộ Bàn Ăn Gỗ Keo Tràm FSC 100% Ngoài Trời Xuất Khẩu EU/Mỹ',
+      originProvince: 'Tân Uyên, Bình Dương',
+      originGeo: '11.0686° N, 106.7931° E',
+      harvestOrProdDate: '2026-11-29',
+      carbonKgPerUnit: 8.6,
+      cbamCompliant: true,
+      eudrVerified: true,
+      qcReportRef: 'TUV-VN-2026-51903 (Độ ẩm gỗ 10.5%, AQL 2.5 Đạt)',
+      certifications: ['FSC 100% CoC', 'EUDR Legal Timber', 'BSCI Audited', 'CARB Phase 2'],
+      traceSteps: [
+        'Rừng trồng gỗ keo tràm có chứng chỉ FSC-C149821 tại Đông Nam Bộ',
+        'Sấy lò hơi sinh khối (tái sử dụng mùn cưa giúp giảm 38% phát thải CBAM)',
+        'Gia công CNC, phủ dầu sinh học không VOC chuẩn an toàn Châu Âu EN-581',
+        'Kiểm định AQL 2.5 bởi TÜV Rheinland trước khi đóng container 40HC',
+      ],
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToProductPassports(
+  onUpdate: (items: DigitalProductPassport[]) => void,
+): () => void {
+  const q = query(collection(db, 'product_passports'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as DigitalProductPassport));
+    },
+    (err) => {
+      console.warn('Product passports subscription warning:', err);
+    },
+  );
+}
+
+export async function createProductPassport(input: {
+  supplierId: string;
+  supplierName: string;
+  productId: string;
+  productTitle: string;
+  originProvince: string;
+  originGeo: string;
+  harvestOrProdDate: string;
+  carbonKgPerUnit: number;
+  cbamCompliant: boolean;
+  eudrVerified: boolean;
+  qcReportRef: string;
+  certifications: string[];
+  traceSteps: string[];
+}): Promise<DigitalProductPassport> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `dpp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const batchCode = `VN-DPP-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+
+  const record: DigitalProductPassport = {
+    id,
+    batchCode,
+    issuerUid: uid,
+    supplierId: sanitizeId(input.supplierId || 'vn_factory'),
+    supplierName: clampString(input.supplierName, 160),
+    productId: sanitizeId(input.productId || id),
+    productTitle: clampString(input.productTitle, 200),
+    originProvince: clampString(input.originProvince, 100),
+    originGeo: clampString(input.originGeo, 80),
+    harvestOrProdDate: clampString(input.harvestOrProdDate, 40),
+    carbonKgPerUnit: Math.max(0, Number(input.carbonKgPerUnit) || 0),
+    cbamCompliant: Boolean(input.cbamCompliant),
+    eudrVerified: Boolean(input.eudrVerified),
+    qcReportRef: clampString(input.qcReportRef || 'SGS-VN-VERIFIED', 100),
+    certifications: input.certifications.slice(0, 10),
+    traceSteps: input.traceSteps.slice(0, 8),
+  };
+
+  try {
+    await setDoc(doc(db, 'product_passports', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `product_passports/${id}`);
+  }
+}
+
+// =========================================================================
+// 17. Overseas Bonded Warehouse 48h Express Hub (/bonded_inventory/{itemId})
+// =========================================================================
+export function getDemoBondedStock(): BondedWarehouseStock[] {
+  return [
+    {
+      id: 'demo_bonded_eu_coffee',
+      supplierId: 'sup_highland_coffee',
+      supplierOwnerUid: 'demo_factory_1',
+      supplierName: 'Nông sản Xuất khẩu Cao Nguyên Đắk Lắk',
+      productId: 'prod_robusta_honey',
+      productTitle: 'Cà phê Robusta Honey Rang Xay & Nhân Xanh (Kho sẵn tại Châu Âu)',
+      category: 'agri_coffee',
+      imageUrl: PRODUCT_IMAGES.coffee,
+      warehouseHub: 'Rotterdam (EU)',
+      deliveryHours: 24,
+      unitPriceUsd: 5.4,
+      minOrderQty: 20,
+      availableUnits: 4800,
+      unit: 'kg',
+      hsCode: '0901.11',
+      customsCleared: true,
+      status: 'in_stock',
+      isDemo: true,
+    },
+    {
+      id: 'demo_bonded_us_furniture',
+      supplierId: 'sup_binhduong_wood',
+      supplierOwnerUid: 'demo_factory_2',
+      supplierName: 'Nội thất Xuất khẩu Bình Dương FSC',
+      productId: 'prod_acacia_dining',
+      productTitle: 'Ghế Thư Giãn Gỗ Keo Tràm FSC Gấp Gọn (Sẵn kho Los Angeles)',
+      category: 'wood_furniture',
+      imageUrl: PRODUCT_IMAGES.furniture,
+      warehouseHub: 'Los Angeles (US)',
+      deliveryHours: 48,
+      unitPriceUsd: 46,
+      minOrderQty: 10,
+      availableUnits: 620,
+      unit: 'chiếc',
+      hsCode: '9401.69',
+      customsCleared: true,
+      status: 'in_stock',
+      isDemo: true,
+    },
+    {
+      id: 'demo_bonded_jp_ceramic',
+      supplierId: 'sup_battrang_ceramic',
+      supplierOwnerUid: 'demo_factory_3',
+      supplierName: 'Gốm Sứ Mỹ Nghệ Xuất Khẩu Bát Tràng',
+      productId: 'prod_battrang_vase',
+      productTitle: 'Bộ Trà & Bình Gốm Men Hỏa Biến Thủ Công (Sẵn kho Osaka)',
+      category: 'ceramics_craft',
+      imageUrl: PRODUCT_IMAGES.ceramic,
+      warehouseHub: 'Osaka (JP)',
+      deliveryHours: 24,
+      unitPriceUsd: 18.5,
+      minOrderQty: 15,
+      availableUnits: 1250,
+      unit: 'bộ',
+      hsCode: '6912.00',
+      customsCleared: true,
+      status: 'in_stock',
+      isDemo: true,
+    },
+    {
+      id: 'demo_bonded_kr_garment',
+      supplierId: 'sup_danang_garment',
+      supplierOwnerUid: 'demo_factory_4',
+      supplierName: 'May Mặc Xuất Khẩu Hữu Cơ Đà Nẵng',
+      productId: 'prod_linen_shirt',
+      productTitle: 'Áo Sơ Mi Vải Lanh Hữu Cơ Chuẩn OEKO-TEX (Sẵn kho Busan)',
+      category: 'garment_textile',
+      imageUrl: PRODUCT_IMAGES.garment,
+      warehouseHub: 'Busan (KR)',
+      deliveryHours: 24,
+      unitPriceUsd: 14.2,
+      minOrderQty: 25,
+      availableUnits: 180,
+      unit: 'chiếc',
+      hsCode: '6205.90',
+      customsCleared: true,
+      status: 'low_stock',
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToBondedStock(
+  onUpdate: (items: BondedWarehouseStock[]) => void,
+): () => void {
+  const q = query(collection(db, 'bonded_inventory'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as BondedWarehouseStock));
+    },
+    (err) => {
+      console.warn('Bonded inventory subscription warning:', err);
+    },
+  );
+}
+
+export async function consignBondedStock(input: {
+  supplier: SupplierStorefront;
+  productTitle: string;
+  category: ProductCategory;
+  imageUrl: string;
+  warehouseHub: BondedHubName;
+  deliveryHours: 24 | 48;
+  unitPriceUsd: number;
+  minOrderQty: number;
+  availableUnits: number;
+  unit: string;
+  hsCode: string;
+}): Promise<BondedWarehouseStock> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `bond_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const avail = Math.max(1, Math.round(input.availableUnits));
+  const record: BondedWarehouseStock = {
+    id,
+    supplierId: input.supplier.id,
+    supplierOwnerUid: uid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    productId: id,
+    productTitle: clampString(input.productTitle, 200),
+    category: input.category,
+    imageUrl: clampString(input.imageUrl || PRODUCT_IMAGES.coffee, 400),
+    warehouseHub: input.warehouseHub,
+    deliveryHours: input.deliveryHours,
+    unitPriceUsd: Math.max(0.1, Number(input.unitPriceUsd) || 1),
+    minOrderQty: Math.max(1, Math.round(input.minOrderQty || 10)),
+    availableUnits: avail,
+    unit: clampString(input.unit || 'chiếc', 30),
+    hsCode: clampString(input.hsCode || '0901.11', 24),
+    customsCleared: true,
+    status: avail < 100 ? 'low_stock' : 'in_stock',
+  };
+
+  try {
+    await setDoc(doc(db, 'bonded_inventory', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `bonded_inventory/${id}`);
+  }
+}
+
+export async function reserveBondedStock(
+  item: BondedWarehouseStock,
+  quantity: number,
+): Promise<void> {
+  if (item.isDemo) return;
+  const nextUnits = Math.max(0, item.availableUnits - quantity);
+  const nextStatus: BondedWarehouseStock['status'] =
+    nextUnits === 0 ? 'out_of_stock' : nextUnits < 100 ? 'low_stock' : 'in_stock';
+  try {
+    await updateDoc(doc(db, 'bonded_inventory', item.id), {
+      availableUnits: nextUnits,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `bonded_inventory/${item.id}`);
+  }
+}

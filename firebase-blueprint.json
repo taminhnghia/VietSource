@@ -1,0 +1,647 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing role and contact PII isolated to owner and platform admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["buyer", "supplier_admin", "admin"] },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "companyName", "country", "phone", "role", "supplierId", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted platform super-admin grant document for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "SupplierStorefront": {
+      "title": "SupplierStorefront",
+      "description": "Public Vietnamese manufacturer storefront profile with export credentials and linked retail toggle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "province": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "industrialZone": { "type": "string", "maxLength": 140 },
+        "mainCategory": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "exportPorts": { "type": "array" },
+        "certifications": { "type": "array" },
+        "oemOdm": { "type": "boolean" },
+        "retailEnabled": { "type": "boolean" },
+        "yearEstablished": { "type": "number" },
+        "employeeRange": { "type": "string", "maxLength": 60 },
+        "annualExportUsd": { "type": "string", "maxLength": 60 },
+        "responseRatePct": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "suspended"] },
+        "tier": { "type": "string", "enum": ["standard", "verified_factory", "gold_exporter"] },
+        "description": { "type": "string", "maxLength": 1200 },
+        "coverImage": { "type": "string", "maxLength": 300 },
+        "themePreset": { "type": "string", "enum": ["navy_export", "terracotta_craft", "forest_eco", "graphite_cnc", "crimson_heritage"] },
+        "layoutStyle": { "type": "string", "enum": ["industrial", "showcase", "minimal"] },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "companyName", "province", "industrialZone", "mainCategory", "exportPorts", "certifications", "oemOdm", "retailEnabled", "yearEstablished", "employeeRange", "annualExportUsd", "responseRatePct", "status", "tier", "description", "coverImage", "createdAt", "updatedAt"]
+    },
+    "SupplierStaff": {
+      "title": "SupplierStaff",
+      "description": "Internal sub-account RBAC member assigned to a specific Vietnamese factory storefront.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "staffEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "departmentRole": { "type": "string", "enum": ["sales_export", "finance_escrow", "warehouse_ops", "store_manager"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "ownerUid", "staffName", "staffEmail", "departmentRole", "status", "createdAt", "updatedAt"]
+    },
+    "ProductListing": {
+      "title": "ProductListing",
+      "description": "Dual-channel Vietnamese B2B wholesale and VietExpress retail product listing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "supplierProvince": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "channel": { "type": "string", "enum": ["b2b", "retail", "both"] },
+        "moq": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fobPriceMinUsd": { "type": "number" },
+        "fobPriceMaxUsd": { "type": "number" },
+        "retailPriceUsd": { "type": "number" },
+        "tier1Qty": { "type": "number" },
+        "tier1PriceUsd": { "type": "number" },
+        "tier2Qty": { "type": "number" },
+        "tier2PriceUsd": { "type": "number" },
+        "tier3Qty": { "type": "number" },
+        "tier3PriceUsd": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "leadTimeDays": { "type": "number" },
+        "fobPort": { "type": "string", "maxLength": 80 },
+        "hsCode": { "type": "string", "maxLength": 30 },
+        "oemAvailable": { "type": "boolean" },
+        "sampleAvailable": { "type": "boolean" },
+        "samplePriceUsd": { "type": "number" },
+        "certifications": { "type": "array" },
+        "specsSummary": { "type": "string", "maxLength": 800 },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["active", "paused", "pending_review"] },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "supplierOwnerUid", "supplierName", "supplierProvince", "title", "category", "channel", "moq", "unit", "fobPriceMinUsd", "fobPriceMaxUsd", "retailPriceUsd", "tier1Qty", "tier1PriceUsd", "tier2Qty", "tier2PriceUsd", "tier3Qty", "tier3PriceUsd", "stockQty", "leadTimeDays", "fobPort", "hsCode", "oemAvailable", "sampleAvailable", "samplePriceUsd", "certifications", "specsSummary", "imageUrl", "status", "featured", "createdAt", "updatedAt"]
+    },
+    "RfqRequest": {
+      "title": "RfqRequest",
+      "description": "Global buyer Request for Quotation seeking Vietnamese factories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "targetQty": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "targetPriceUsd": { "type": "number" },
+        "incoterm": { "type": "string", "enum": ["FOB", "CIF", "DDP", "EXW"] },
+        "destinationPort": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "awarded", "closed"] },
+        "quoteCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "buyerCountry", "title", "category", "targetQty", "unit", "targetPriceUsd", "incoterm", "destinationPort", "details", "status", "quoteCount", "createdAt", "updatedAt"]
+    },
+    "RfqQuote": {
+      "title": "RfqQuote",
+      "description": "Vietnamese supplier competitive quote submitted under an RFQ.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rfqId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "unitPriceUsd": { "type": "number" },
+        "moq": { "type": "number" },
+        "leadTimeDays": { "type": "number" },
+        "incoterm": { "type": "string", "enum": ["FOB", "CIF", "DDP", "EXW"] },
+        "notes": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["submitted", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rfqId", "supplierId", "supplierOwnerUid", "supplierName", "unitPriceUsd", "moq", "leadTimeDays", "incoterm", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "EscrowOrder": {
+      "title": "EscrowOrder",
+      "description": "Escrow-protected Trade Assurance order supporting Full 100% or 30/70 Split-Payment B2B milestones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "orderType": { "type": "string", "enum": ["b2b_wholesale", "retail_express", "sample"] },
+        "paymentPlan": { "type": "string", "enum": ["full_100", "split_30_70"] },
+        "settlementMethod": { "type": "string", "enum": ["escrow_vault", "escrow_30_70", "lc_sight", "net_30", "net_60"] },
+        "fxLockedCurrency": { "type": "string", "enum": ["USD", "VND", "EUR", "CNY", "JPY", "KRW"] },
+        "fxLockedRate": { "type": "number" },
+        "tradeDocs": { "type": "array" },
+        "depositPaidUsd": { "type": "number" },
+        "balancePaidUsd": { "type": "number" },
+        "sampleCreditDeductedUsd": { "type": "number" },
+        "creditDueDate": { "type": "string", "maxLength": 40 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shippingAddress": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "quantity": { "type": "number" },
+        "unitPriceUsd": { "type": "number" },
+        "freightUsd": { "type": "number" },
+        "escrowFeeUsd": { "type": "number" },
+        "totalUsd": { "type": "number" },
+        "incoterm": { "type": "string", "enum": ["FOB", "CIF", "DDP", "EXW", "AIR_EXPRESS"] },
+        "status": { "type": "string", "enum": ["pending_deposit", "escrow_funded", "in_production", "shipped", "completed", "disputed", "refunded"] },
+        "escrowStatus": { "type": "string", "enum": ["awaiting_funds", "partial_30_held", "held_in_vault", "released_to_supplier", "dispute_hold", "refunded_to_buyer"] },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "disputeReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderCode", "orderType", "buyerUid", "buyerName", "buyerCountry", "shippingAddress", "supplierId", "supplierOwnerUid", "supplierName", "productId", "productTitle", "quantity", "unitPriceUsd", "freightUsd", "escrowFeeUsd", "totalUsd", "incoterm", "status", "escrowStatus", "trackingNumber", "disputeReason", "createdAt", "updatedAt"]
+    },
+    "TradeInquiry": {
+      "title": "TradeInquiry",
+      "description": "Direct buyer-to-manufacturer negotiation room isolated to participants and platform admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productTitle": { "type": "string", "maxLength": 180 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "supplierReply": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "replied", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "supplierId", "supplierOwnerUid", "supplierName", "productId", "productTitle", "subject", "message", "supplierReply", "status", "createdAt", "updatedAt"]
+    },
+    "InquiryMessage": {
+      "title": "InquiryMessage",
+      "description": "Live chat message or structured counter-offer inside a TradeInquiry negotiation room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inquiryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["buyer", "supplier", "admin"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "offerUnitPriceUsd": { "type": "number" },
+        "offerQty": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "inquiryId", "senderUid", "senderName", "senderRole", "body", "offerUnitPriceUsd", "offerQty", "createdAt"]
+    },
+    "FactoryTour": {
+      "title": "FactoryTour",
+      "description": "Live video factory audit & virtual production-line tour booking between buyer and Vietnam factory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "preferredDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "preferredSlot": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "focusArea": { "type": "string", "enum": ["production_line", "qc_lab", "container_loading", "sample_showroom"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "meetingCode": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["requested", "confirmed", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "buyerCountry", "supplierId", "supplierOwnerUid", "supplierName", "preferredDate", "preferredSlot", "focusArea", "notes", "meetingCode", "status", "createdAt", "updatedAt"]
+    },
+    "GroupBuyPool": {
+      "title": "GroupBuyPool",
+      "description": "Shared MOQ pooling campaign bridging VietExpress small buyers to Vietnam factory B2B wholesale pricing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "targetMoq": { "type": "number" },
+        "pledgedQty": { "type": "number" },
+        "participantCount": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "retailPriceUsd": { "type": "number" },
+        "groupPriceUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "moq_reached", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "creatorUid", "productId", "productTitle", "supplierId", "supplierName", "imageUrl", "targetMoq", "pledgedQty", "participantCount", "unit", "retailPriceUsd", "groupPriceUsd", "status", "createdAt", "updatedAt"]
+    },
+    "DropshipListing": {
+      "title": "DropshipListing",
+      "description": "Private reseller VietExpress dropshipping sync item with custom retail margin and CSV export.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "factoryCostUsd": { "type": "number" },
+        "markupPct": { "type": "number" },
+        "resellPriceUsd": { "type": "number" },
+        "storeChannel": { "type": "string", "enum": ["Shopify", "WooCommerce", "Amazon", "TikTok Shop"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "resellerUid", "productId", "productTitle", "supplierName", "imageUrl", "factoryCostUsd", "markupPct", "resellPriceUsd", "storeChannel", "createdAt", "updatedAt"]
+    },
+    "QcInspection": {
+      "title": "QcInspection",
+      "description": "Pre-shipment independent third-party QC inspection (AQL 2.5 / Loading Supervision) linked to an Escrow order.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "agency": { "type": "string", "enum": ["SGS Việt Nam", "Intertek Việt Nam", "TÜV Rheinland", "Bureau Veritas", "Vinacontrol"] },
+        "inspectionType": { "type": "string", "enum": ["psi_aql_25", "loading_supervision", "during_production"] },
+        "scheduledDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "feeUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["booked", "passed", "action_required"] },
+        "reportRef": { "type": "string", "maxLength": 120 },
+        "defectSummary": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "orderCode", "buyerUid", "buyerName", "supplierId", "supplierOwnerUid", "supplierName", "agency", "inspectionType", "scheduledDate", "feeUsd", "status", "reportRef", "defectSummary", "createdAt", "updatedAt"]
+    },
+    "TradeCreditLine": {
+      "title": "TradeCreditLine",
+      "description": "Verified B2B buyer Net-30 / Net-60 deferred trade credit limit approved by Platform Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "taxId": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "annualImportUsd": { "type": "string", "maxLength": 60 },
+        "requestedLimitUsd": { "type": "number" },
+        "approvedLimitUsd": { "type": "number" },
+        "usedLimitUsd": { "type": "number" },
+        "termDays": { "type": "number", "enum": [30, 60] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "reviewNotes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "companyName", "country", "taxId", "annualImportUsd", "requestedLimitUsd", "approvedLimitUsd", "usedLimitUsd", "termDays", "status", "reviewNotes", "createdAt", "updatedAt"]
+    },
+    "SupplierWatchlistItem": {
+      "title": "SupplierWatchlistItem",
+      "description": "Private buyer saved supplier notebook with sourcing tag, internal notes, and FOB raw-material price watch alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "supplierProvince": { "type": "string", "maxLength": 80 },
+        "mainCategory": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "tag": { "type": "string", "enum": ["priority", "evaluating", "strategic_partner", "price_watch"] },
+        "privateNotes": { "type": "string", "maxLength": 600 },
+        "priceAlertEnabled": { "type": "boolean" },
+        "targetFobUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "supplierId", "supplierName", "supplierProvince", "mainCategory", "tag", "privateNotes", "priceAlertEnabled", "targetFobUsd", "createdAt", "updatedAt"]
+    },
+    "RfqSupplierMatch": {
+      "title": "RfqSupplierMatch",
+      "description": "Instant RFQ-to-qualified-supplier routing record and live push notification alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rfqId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rfqTitle": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "rfqCategory": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetQty": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "targetPriceUsd": { "type": "number" },
+        "incoterm": { "type": "string", "enum": ["FOB", "CIF", "DDP", "EXW"] },
+        "destinationPort": { "type": "string", "maxLength": 120 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "matchScore": { "type": "number" },
+        "matchReasons": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pushed", "viewed", "quoted", "dismissed"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rfqId", "rfqTitle", "rfqCategory", "buyerUid", "buyerName", "buyerCountry", "targetQty", "unit", "targetPriceUsd", "incoterm", "destinationPort", "supplierId", "supplierOwnerUid", "supplierName", "matchScore", "matchReasons", "status", "isRead", "createdAt", "updatedAt"]
+    },
+    "ReverseAuction": {
+      "title": "ReverseAuction",
+      "description": "Timed B2B reverse auction session where verified Vietnamese factories compete by lowering FOB unit price.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "targetQty": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "incoterm": { "type": "string", "enum": ["FOB", "CIF", "DDP", "EXW"] },
+        "destinationPort": { "type": "string", "maxLength": 120 },
+        "startCeilingUsd": { "type": "number" },
+        "currentBestUsd": { "type": "number" },
+        "leadingSupplierId": { "type": "string", "maxLength": 128 },
+        "leadingSupplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "leadingSupplierName": { "type": "string", "maxLength": 160 },
+        "bidCount": { "type": "number" },
+        "endsAtMs": { "type": "number" },
+        "status": { "type": "string", "enum": ["live", "awarded", "closed"] },
+        "specsSummary": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "buyerName", "buyerCountry", "title", "category", "targetQty", "unit", "incoterm", "destinationPort", "startCeilingUsd", "currentBestUsd", "leadingSupplierId", "leadingSupplierOwnerUid", "leadingSupplierName", "bidCount", "endsAtMs", "status", "specsSummary", "createdAt", "updatedAt"]
+    },
+    "ReverseAuctionBid": {
+      "title": "ReverseAuctionBid",
+      "description": "Immutable descending FOB price bid submitted by a factory during a live Reverse Auction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "auctionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "bidPriceUsd": { "type": "number" },
+        "leadTimeDays": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "auctionId", "supplierId", "supplierOwnerUid", "supplierName", "bidPriceUsd", "leadTimeDays", "notes", "createdAt"]
+    },
+    "LclConsolidationPool": {
+      "title": "LclConsolidationPool",
+      "description": "Shared LCL ocean container consolidation pool grouped by destination port to split freight costs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originPort": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "destinationPort": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "destinationRegion": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "containerType": { "type": "string", "enum": ["20GP", "40HC"] },
+        "capacityCbm": { "type": "number" },
+        "bookedCbm": { "type": "number" },
+        "participantCount": { "type": "number" },
+        "soloRatePerCbmUsd": { "type": "number" },
+        "sharedRatePerCbmUsd": { "type": "number" },
+        "departureDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "transitDays": { "type": "number" },
+        "vesselName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "filling_fast", "sealed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "creatorUid", "originPort", "destinationPort", "destinationRegion", "containerType", "capacityCbm", "bookedCbm", "participantCount", "soloRatePerCbmUsd", "sharedRatePerCbmUsd", "departureDate", "transitDays", "vesselName", "status", "createdAt", "updatedAt"]
+    },
+    "LclSlotBooking": {
+      "title": "LclSlotBooking",
+      "description": "Immutable CBM cargo slot reservation inside an LCL container pool.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "poolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cargoSummary": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "hsCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "cbm": { "type": "number" },
+        "estimatedFreightUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "poolId", "buyerUid", "buyerName", "cargoSummary", "hsCode", "cbm", "estimatedFreightUsd", "createdAt"]
+    },
+    "DigitalProductPassport": {
+      "title": "DigitalProductPassport",
+      "description": "Publicly verifiable QR Export Digital Product Passport with Vietnam origin GPS, CBAM carbon footprint, and EUDR deforestation-free compliance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchCode": { "type": "string", "minLength": 4, "maxLength": 60 },
+        "issuerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "originProvince": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "originGeo": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "harvestOrProdDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "carbonKgPerUnit": { "type": "number" },
+        "cbamCompliant": { "type": "boolean" },
+        "eudrVerified": { "type": "boolean" },
+        "qcReportRef": { "type": "string", "maxLength": 100 },
+        "certifications": { "type": "array", "items": { "type": "string" } },
+        "traceSteps": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchCode", "issuerUid", "supplierId", "supplierName", "productId", "productTitle", "originProvince", "originGeo", "harvestOrProdDate", "carbonKgPerUnit", "cbamCompliant", "eudrVerified", "qcReportRef", "certifications", "traceSteps", "createdAt", "updatedAt"]
+    },
+    "BondedWarehouseStock": {
+      "title": "BondedWarehouseStock",
+      "description": "Pre-positioned Vietnam export goods consigned to overseas bonded warehouses in EU, US, Japan, and Korea for 24-48h rapid delivery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "imageUrl": { "type": "string", "maxLength": 400 },
+        "warehouseHub": { "type": "string", "enum": ["Rotterdam (EU)", "Los Angeles (US)", "Osaka (JP)", "Busan (KR)"] },
+        "deliveryHours": { "type": "number", "enum": [24, 48] },
+        "unitPriceUsd": { "type": "number" },
+        "minOrderQty": { "type": "number" },
+        "availableUnits": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "hsCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "customsCleared": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "supplierOwnerUid", "supplierName", "productId", "productTitle", "category", "imageUrl", "warehouseHub", "deliveryHours", "unitPriceUsd", "minOrderQty", "availableUnits", "unit", "hsCode", "customsCleared", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with role and PII restricted to owner or admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted platform super-admin registry."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/SupplierStorefront" },
+      "description": "Vietnamese manufacturer storefronts; verified storefronts are publicly browsable."
+    },
+    "/suppliers/{supplierId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/SupplierStaff" },
+      "description": "Company sub-account RBAC staff members gated on parent supplier ownership."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductListing" },
+      "description": "Dual-channel B2B wholesale and VietExpress retail product listings."
+    },
+    "/rfqs/{rfqId}": {
+      "schema": { "$ref": "#/entities/RfqRequest" },
+      "description": "Global buyer Requests for Quotation."
+    },
+    "/rfqs/{rfqId}/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/RfqQuote" },
+      "description": "Supplier quotes submitted on an RFQ, gated on parent RFQ existence."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/EscrowOrder" },
+      "description": "Milestone-based Escrow Trade Assurance orders supporting Full 100%, 30/70 split, L/C sight, FX lock, and trade docs."
+    },
+    "/qc_inspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/QcInspection" },
+      "description": "Pre-shipment independent QC inspection bookings & pass certificates isolated to buyer, factory owner, and admin."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/TradeInquiry" },
+      "description": "Direct B2B buyer-supplier negotiation rooms isolated to participants and admin."
+    },
+    "/inquiries/{inquiryId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/InquiryMessage" },
+      "description": "Real-time chat messages and quick counter-offers gated on parent inquiry participation."
+    },
+    "/factory_tours/{tourId}": {
+      "schema": { "$ref": "#/entities/FactoryTour" },
+      "description": "Live video factory audit tour bookings isolated to buyer, factory owner, and admin."
+    },
+    "/group_buys/{poolId}": {
+      "schema": { "$ref": "#/entities/GroupBuyPool" },
+      "description": "MOQ group-buy pools letting retail buyers unlock B2B factory pricing."
+    },
+    "/dropship_listings/{listingId}": {
+      "schema": { "$ref": "#/entities/DropshipListing" },
+      "description": "Private reseller VietExpress dropshipping sync catalog isolated to resellerUid or admin."
+    },
+    "/credit_lines/{creditId}": {
+      "schema": { "$ref": "#/entities/TradeCreditLine" },
+      "description": "Verified B2B buyer Net-30/Net-60 trade credit line applications and approved balances isolated to buyerUid or admin."
+    },
+    "/supplier_watchlist/{watchId}": {
+      "schema": { "$ref": "#/entities/SupplierWatchlistItem" },
+      "description": "Private buyer saved supplier notebook with tags, notes, and price alerts isolated to buyerUid or admin."
+    },
+    "/rfq_matches/{matchId}": {
+      "schema": { "$ref": "#/entities/RfqSupplierMatch" },
+      "description": "Real-time RFQ-to-qualified-supplier routing dispatches and live push notification records isolated to buyer, matched factory owner, or admin."
+    },
+    "/reverse_auctions/{auctionId}": {
+      "schema": { "$ref": "#/entities/ReverseAuction" },
+      "description": "Live timed B2B reverse auctions where Vietnamese factories compete by lowering FOB prices."
+    },
+    "/reverse_auctions/{auctionId}/bids/{bidId}": {
+      "schema": { "$ref": "#/entities/ReverseAuctionBid" },
+      "description": "Immutable descending FOB bid log per reverse auction session."
+    },
+    "/lcl_pools/{poolId}": {
+      "schema": { "$ref": "#/entities/LclConsolidationPool" },
+      "description": "Shared LCL ocean container consolidation pools grouped by destination port."
+    },
+    "/lcl_pools/{poolId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/LclSlotBooking" },
+      "description": "Immutable CBM cargo slot bookings inside an LCL pool."
+    },
+    "/product_passports/{passportId}": {
+      "schema": { "$ref": "#/entities/DigitalProductPassport" },
+      "description": "Publicly verifiable QR Digital Product Passports with origin GPS, CBAM carbon footprint, and EUDR compliance."
+    },
+    "/bonded_inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/BondedWarehouseStock" },
+      "description": "Pre-positioned Vietnam export stock stored in overseas bonded warehouses for 24-48h local fulfillment."
+    }
+  }
+}

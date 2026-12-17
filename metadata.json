@@ -1,0 +1,6 @@
+{
+  "name": "VietSource Global",
+  "description": "Vietnamese B2B export marketplace and linked VietExpress retail storefront connecting verified Vietnamese manufacturers with global buyers, featuring multilingual trade tools, RFQ sourcing, escrow trade assurance, and multi-role RBAC consoles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,460 @@
+import { ArrowUpRight, Check, Container, QrCode, Scale, ShieldCheck, SlidersHorizontal, Truck } from 'lucide-react';
+import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../types';
+import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
+import { HERO_IMAGE } from '../data/seedCatalog';
+import { SafeImage } from './SafeImage';
+import { matchesGlobalQuery } from '../lib/globalSearch';
+
+interface B2BMarketplaceViewProps {
+  products: ProductListing[];
+  lang: LangCode;
+  currency: CurrencyCode;
+  t: Dictionary;
+  searchQuery: string;
+  selectedCategory: ProductCategory | 'all';
+  onCategoryChange: (cat: ProductCategory | 'all') => void;
+  oemOnly: boolean;
+  onToggleOem: () => void;
+  compareIds: string[];
+  onToggleCompare: (product: ProductListing) => void;
+  onSelectProduct: (product: ProductListing) => void;
+  onOpenRfq: () => void;
+  onOpenWorkspace: () => void;
+  onViewSupplier: (supplierId: string) => void;
+  onOpenLcl?: () => void;
+  onOpenPassport?: () => void;
+  onOpenBonded?: () => void;
+}
+
+const CATEGORIES: ProductCategory[] = [
+  'agri_coffee',
+  'wood_furniture',
+  'garment_textile',
+  'cnc_electronics',
+  'ceramics_craft',
+  'packaging_logistics',
+];
+
+export function B2BMarketplaceView({
+  products,
+  lang,
+  currency,
+  t,
+  searchQuery,
+  selectedCategory,
+  onCategoryChange,
+  oemOnly,
+  onToggleOem,
+  compareIds,
+  onToggleCompare,
+  onSelectProduct,
+  onOpenRfq,
+  onOpenWorkspace,
+  onViewSupplier,
+  onOpenLcl,
+  onOpenPassport,
+  onOpenBonded,
+}: B2BMarketplaceViewProps) {
+  const isVi = lang === 'vi';
+
+  const filtered = products.filter((p) => {
+    if (p.channel === 'retail') return false;
+    if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+    if (oemOnly && !p.oemAvailable) return false;
+    if (searchQuery.trim()) {
+      return matchesGlobalQuery(searchQuery, [
+        p.title,
+        p.supplierName,
+        p.hsCode,
+        p.supplierProvince,
+        p.fobPort,
+        p.specsSummary,
+        CATEGORY_LABELS.vi[p.category],
+        CATEGORY_LABELS.en[p.category],
+        ...p.certifications,
+      ]);
+    }
+    return true;
+  });
+
+  return (
+    <div className="space-y-8 sm:space-y-12">
+      {/* Section 1: Bright Editorial Hero Split + Full-Width Proof Strip */}
+      <section className="space-y-4 sm:space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch bg-gradient-to-br from-white via-[#F9FBFF] to-[#EEF5FF] border border-[#DCE7F7] rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(15,41,74,0.05)]">
+          <div className="lg:col-span-6 p-5 sm:p-10 flex flex-col justify-between gap-5 sm:gap-8">
+            <div className="space-y-3 sm:space-y-4">
+              <p className="text-[11px] sm:text-xs font-semibold text-[#1D4ED8] tracking-wide">
+                {isVi
+                  ? 'Sản xuất tại Việt Nam · Xuất khẩu trực tiếp & Bảo đảm thanh toán'
+                  : 'Made in Vietnam · Direct Export Wholesale & Trade Assurance'}
+              </p>
+              <h1 className="text-2xl sm:text-4xl lg:text-[2.55rem] font-bold tracking-tight text-[#0F294A] leading-[1.15]">
+                {t.heroTitle}
+              </h1>
+              <p className="text-xs sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                {t.heroSubtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={onOpenRfq}
+                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shadow-xs"
+              >
+                {t.heroCtaPrimary}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenWorkspace}
+                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                {t.heroCtaSecondary}
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 relative h-48 sm:h-64 lg:h-auto lg:min-h-[380px] bg-[#E8F1FC]">
+            <SafeImage
+              src={HERO_IMAGE}
+              alt={isVi ? 'Cảng container xuất khẩu quốc tế Việt Nam' : 'Vietnamese international export container port at golden hour'}
+              className="w-full h-full object-cover lg:absolute lg:inset-0"
+            />
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F294A]/80 via-[#0F294A]/35 to-transparent p-4 sm:p-6 text-white">
+              <p className="text-[11px] sm:text-xs font-medium text-sky-100">
+                {isVi
+                  ? 'Tuyến xuất khẩu: Cảng Cát Lái · Hải Phòng · Cái Mép · Đà Nẵng'
+                  : 'Cat Lai (HCMC) · Hai Phong · Cai Mep · Da Nang Export Corridors'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Full-width 4-Column Quantitative Proof Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200/90 rounded-2xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 shadow-[0_2px_10px_rgba(15,41,74,0.03)]">
+          <div className="p-3.5 sm:p-5">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-[#0F294A]">100%</div>
+            <div className="mt-0.5 text-[11px] sm:text-xs text-slate-600">
+              {isVi
+                ? 'Ký quỹ trung gian giải ngân sau kiểm định'
+                : 'Milestone Escrow release after buyer QC'}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-5 border-l border-slate-200/80 lg:border-l-0">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-[#0F294A]">4–25 {t.daysUnit}</div>
+            <div className="mt-0.5 text-[11px] sm:text-xs text-slate-600">
+              {isVi
+                ? 'Thời gian giao hàng tại cảng từ xưởng VN'
+                : 'Direct factory FOB lead time across Vietnam'}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-5">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-[#1D4ED8]">ISO · CBAM</div>
+            <div className="mt-0.5 text-[11px] sm:text-xs text-slate-600">
+              {isVi
+                ? 'Hộ chiếu số QR & chứng chỉ xuất khẩu EU/Mỹ'
+                : 'QR Digital Passports & audited export certs'}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-5 border-l border-slate-200/80 lg:border-l-0">
+            <div className="text-lg sm:text-2xl font-bold font-mono-num text-[#0284C7]">
+              {isVi ? 'Sỉ + Kho 48h' : 'B2B + 48h Hub'}
+            </div>
+            <div className="mt-0.5 text-[11px] sm:text-xs text-slate-600">
+              {isVi
+                ? 'Liên thông ghép container LCL & kho ngoại quan 48h'
+                : 'LCL consolidation & 48h overseas bonded stock'}
+            </div>
+          </div>
+        </div>
+
+        {/* 3-Card Bright Export Infrastructure Shortcuts */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={onOpenLcl}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Container className="w-4 h-4" />
+                {isVi ? 'Ghép Container LCL Tự động' : 'Automated LCL Pooling'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'Chia đều cước biển · Tiết kiệm 25%–42%' : 'Split Ocean Freight · Save 25%–42%'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Gom đơn lẻ đi Rotterdam, Los Angeles, Tokyo' : 'Consolidate partial cargo to EU, US & Japan'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenPassport}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <QrCode className="w-4 h-4" />
+                {isVi ? 'Hộ chiếu số QR · CBAM / EUDR' : 'QR Digital Passport · CBAM'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'Truy xuất nguồn gốc & Phát thải EU' : 'Origin GPS & Green Carbon Compliance'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Cấp tem QR dán thùng chuẩn hải quan Châu Âu' : 'Printable export carton QR labels with QC'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBonded}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5">
+                <Truck className="w-4 h-4" />
+                {isVi ? 'Kho Ngoại quan Giao nhanh 48h' : 'Overseas Bonded Hub 48h'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'Hàng Việt sẵn kho Mỹ · EU · Nhật · Hàn' : 'Customs-Cleared Stock in US · EU · JP · KR'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Đặt giao nội địa 24–48 giờ, không chờ tàu biển' : '24–48h local dispatch with zero ocean wait'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+        </div>
+      </section>
+
+      {/* Section 2: Category Filters & Featured Vietnam Export Wholesale Catalog */}
+      <section className="space-y-4 sm:space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => onCategoryChange('all')}
+              className={`px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                selectedCategory === 'all'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {t.allCategories}
+            </button>
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => onCategoryChange(cat)}
+                className={`px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  selectedCategory === cat
+                    ? 'bg-slate-900 text-white font-semibold'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {CATEGORY_LABELS[lang][cat]}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleOem}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 self-start md:self-auto ${
+              oemOnly
+                ? 'bg-orange-50 border-[#C2410C] text-[#C2410C]'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {t.oemOnly}
+          </button>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-900">
+              {isVi
+                ? 'Không tìm thấy sản phẩm phù hợp với bộ lọc.'
+                : 'No export products match your current filter.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => onCategoryChange('all')}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+            >
+              {t.allCategories}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {filtered.map((product) => {
+              const isCompared = compareIds.includes(product.id);
+              return (
+                <article
+                  key={product.id}
+                  className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(product)}
+                    className="aspect-[16/10] sm:aspect-[4/3] w-full bg-slate-100 overflow-hidden text-left block"
+                  >
+                    <SafeImage
+                      src={product.imageUrl}
+                      alt={product.title}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  </button>
+
+                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3 sm:gap-4">
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                        {CATEGORY_LABELS[lang][product.category]} · {product.supplierProvince}
+                      </p>
+                      <h3 className="text-sm sm:text-base font-semibold text-slate-900 leading-snug line-clamp-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product)}
+                          className="text-left hover:text-[#C2410C] transition-colors"
+                        >
+                          {product.title}
+                        </button>
+                      </h3>
+                      <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                        {product.certifications.slice(0, 3).join(' · ')}
+                        {product.oemAvailable ? (isVi ? ' · Nhận gia công' : ' · OEM/ODM') : ''}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] sm:text-[11px] text-slate-500">{t.fobLabel}</div>
+                          <div className="text-sm sm:text-base font-bold font-mono-num text-slate-900">
+                            {formatMoney(product.fobPriceMinUsd, currency)} –{' '}
+                            {formatMoney(product.fobPriceMaxUsd, currency)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[10px] sm:text-[11px] text-slate-500">{t.moqLabel}</div>
+                          <div className="text-xs font-semibold font-mono-num text-slate-700">
+                            {product.moq} {product.unit}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <button
+                          type="button"
+                          onClick={() => onViewSupplier(product.supplierId)}
+                          className="font-medium text-slate-700 hover:text-[#C2410C] truncate max-w-[68%] text-left"
+                        >
+                          {product.supplierName}
+                        </button>
+                        <span className="font-mono-num text-slate-500 shrink-0">
+                          {product.leadTimeDays} {t.daysUnit}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-[#C2410C] transition-colors whitespace-nowrap"
+                        >
+                          {t.viewDetails}
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompare(product)}
+                          className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                            isCompared
+                              ? 'bg-orange-50 border-[#C2410C] text-[#C2410C]'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isCompared ? <Check className="w-3.5 h-3.5" /> : <Scale className="w-3.5 h-3.5" />}
+                          {isCompared ? t.comparedBtn : t.compareBtn}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Section 3: Escrow Trade Assurance Architecture */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+              <ShieldCheck className="w-4 h-4" />
+              {isVi ? 'Kho Ký Quỹ Bảo Đảm VietSource' : 'VietSource Escrow Vault'}
+            </div>
+            <h2 className="text-lg sm:text-2xl font-bold text-slate-900">{t.escrowVaultTitle}</h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{t.escrowVaultDesc}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenWorkspace}
+            className="px-4 py-2 text-xs font-semibold text-slate-900 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap self-start md:self-auto"
+          >
+            {isVi ? 'Mở sổ theo dõi ký quỹ' : 'Open Escrow Ledger'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pt-4 border-t border-slate-200">
+          {[
+            {
+              step: '01. Vault Deposit',
+              viTitle: '01. Nạp tiền vào Kho Ký Quỹ',
+              desc: isVi
+                ? 'Người mua khóa tiền đơn hàng vào tài khoản trung gian an toàn thay vì chuyển trực tiếp.'
+                : 'Buyer deposits order funds into the protected Escrow Vault instead of wiring upfront.',
+            },
+            {
+              step: '02. Audited Production',
+              viTitle: '02. Sản xuất & Kiểm định chất lượng',
+              desc: isVi
+                ? 'Nhà máy Việt Nam cập nhật tiến độ sản xuất và phối hợp kiểm định độc lập trước khi đóng hàng.'
+                : 'Vietnamese factory confirms manufacturing milestones and pre-shipment QC.',
+            },
+            {
+              step: '03. Bill of Lading',
+              viTitle: '03. Giao hàng & Xuất vận đơn',
+              desc: isVi
+                ? 'Cập nhật mã vận đơn đường biển / hàng không từ cảng Cát Lái, Hải Phòng cùng bộ chứng từ C/O.'
+                : 'Supplier submits verified Bill of Lading or air express tracking from Vietnam ports.',
+            },
+            {
+              step: '04. Confirmed Release',
+              viTitle: '04. Nghiệm thu & Giải ngân',
+              desc: isVi
+                ? 'Người mua xác nhận đạt chất lượng để giải ngân hoặc mở khiếu nại có Ban quản trị phân xử.'
+                : 'Buyer approves delivery to release funds, or opens a dispute moderated by Platform Admin.',
+            },
+          ].map((item) => (
+            <div key={item.step} className="space-y-1">
+              <h3 className="text-sm font-semibold text-slate-900">
+                {isVi ? item.viTitle : item.step}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
