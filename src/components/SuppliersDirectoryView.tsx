@@ -12,6 +12,7 @@ import {
   FileCheck2,
   Globe2,
   MessageSquare,
+  Palette,
   Printer,
   QrCode,
   ShieldCheck,
@@ -52,8 +53,9 @@ import { matchesGlobalQuery } from '../lib/globalSearch';
 import { VietnamCategoryDirectory } from './VietnamCategoryDirectory';
 import { LclConsolidationHub } from './LclConsolidationHub';
 import { DigitalPassportHub } from './DigitalPassportHub';
+import { OemMockupStudio } from './OemMockupStudio';
 
-type SuppliersSubTab = 'directory' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist';
+type SuppliersSubTab = 'directory' | 'oem_studio' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist';
 
 interface SuppliersDirectoryViewProps {
   suppliers: SupplierStorefront[];
@@ -969,6 +971,16 @@ export function SuppliersDirectoryView({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('oem_studio')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'oem_studio' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            {isVi ? 'Phòng mẫu OEM 3D' : 'OEM 3D Studio'}
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('lcl')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
               subTab === 'lcl' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
@@ -1031,6 +1043,15 @@ export function SuppliersDirectoryView({
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice.text}</span>
         </div>
+      )}
+
+      {subTab === 'oem_studio' && (
+        <OemMockupStudio
+          mySuppliers={mySuppliers}
+          lang={lang}
+          currency={currency}
+          onRfqCreated={onRefreshAll}
+        />
       )}
 
       {subTab === 'lcl' && (

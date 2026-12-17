@@ -706,6 +706,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidInvoiceFactoring(data) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'orderCode', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'buyerName', 'invoiceTotalUsd', 'advancePct', 'advanceAmountUsd', 'termDays',
+          'feePct', 'feeUsd', 'netDisbursementUsd', 'blTrackingRef', 'qcPassed',
+          'status', 'reviewNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'orderCode', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'buyerName', 'invoiceTotalUsd', 'advancePct', 'advanceAmountUsd', 'termDays',
+          'feePct', 'feeUsd', 'netDisbursementUsd', 'blTrackingRef', 'qcPassed',
+          'status', 'reviewNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && data.orderCode is string && data.orderCode.size() >= 2 && data.orderCode.size() <= 60
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 140
+        && data.invoiceTotalUsd is number && data.invoiceTotalUsd > 0 && data.invoiceTotalUsd <= 50000000
+        && data.advancePct is number && data.advancePct >= 10 && data.advancePct <= 80
+        && data.advanceAmountUsd is number && data.advanceAmountUsd > 0 && data.advanceAmountUsd <= data.invoiceTotalUsd
+        && data.termDays in [30, 60]
+        && data.feePct is number && data.feePct >= 0 && data.feePct <= 15
+        && data.feeUsd is number && data.feeUsd >= 0 && data.feeUsd <= data.advanceAmountUsd
+        && data.netDisbursementUsd is number && data.netDisbursementUsd > 0 && data.netDisbursementUsd <= data.advanceAmountUsd
+        && data.blTrackingRef is string && data.blTrackingRef.size() <= 120
+        && data.qcPassed is bool
+        && data.status in ['pending', 'approved', 'disbursed', 'settled', 'rejected']
+        && data.reviewNotes is string && data.reviewNotes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 1. /users/{userId} — PII Isolated Account Profiles
     // =========================================================================
@@ -1815,6 +1850,43 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() && isValidId(itemId) && (
         existing().supplierOwnerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 18. /invoice_factorings/{factoringId} — Export Invoice Factoring (80% Advance)
+    // =========================================================================
+    match /invoice_factorings/{factoringId} {
+      allow get: if isSignedIn() && isValidId(factoringId) && (
+        resource.data.supplierOwnerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.supplierOwnerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(factoringId)
+        && isValidInvoiceFactoring(incoming())
+        && incoming().id == factoringId
+        && (incoming().supplierOwnerUid == request.auth.uid || isAdmin())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(factoringId)
+        && isValidInvoiceFactoring(incoming())
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNotes', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(factoringId) && (
+        (existing().supplierOwnerUid == request.auth.uid && existing().status == 'pending')
+        || isAdmin()
       );
     }
   }

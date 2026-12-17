@@ -80,8 +80,9 @@ export default function App() {
   // Selected Product PDP / Supplier Storefront / Comparison / Retail Bag
   const [selectedProduct, setSelectedProduct] = useState<ProductListing | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
-  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
+  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'oem_studio' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
   const [retailSubTab, setRetailSubTab] = useState<'direct' | 'group_buy' | 'dropship' | 'bonded'>('direct');
+  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'factoring'>('rfq');
   const [focusRfqId, setFocusRfqId] = useState<string | null>(null);
   const [compareItems, setCompareItems] = useState<ProductListing[]>([]);
   const [retailCart, setRetailCart] = useState<RetailCartItem[]>([]);
@@ -419,6 +420,19 @@ export default function App() {
               setRetailSubTab('bonded');
               setActivePage('retail');
             }}
+            onOpenOemStudio={() => {
+              setSelectedSupplierId(null);
+              setSuppliersSubTab('oem_studio');
+              setActivePage('suppliers');
+            }}
+            onOpenHsRadar={() => {
+              setRfqSubView('hs_radar');
+              setActivePage('rfq');
+            }}
+            onOpenFactoring={() => {
+              setRfqSubView('factoring');
+              setActivePage('rfq');
+            }}
           />
         )}
 
@@ -478,11 +492,13 @@ export default function App() {
             suppliers={suppliers}
             products={products}
             mySuppliers={mySuppliers}
+            orders={allOrders.length > 0 ? allOrders : [...mySupplierOrders, ...myBuyerOrders]}
             lang={lang}
             currency={currency}
             t={t}
             searchQuery={searchQuery}
             focusRfqId={focusRfqId}
+            requestedSubView={rfqSubView}
             onClearFocusRfq={() => setFocusRfqId(null)}
             onRefreshCatalog={refreshAll}
             onOrderCreated={handleOrderCreated}
@@ -523,15 +539,18 @@ export default function App() {
 
       <footer className="bg-white border-t border-slate-200 mt-auto pb-16 md:pb-0">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-600">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <img
               src={BRAND_ASSETS.logo}
               alt="VietSource Global"
               referrerPolicy="no-referrer"
-              className="w-7 h-7 rounded-lg object-contain border border-slate-200 bg-white shrink-0"
+              className="w-10 h-10 rounded-xl object-contain border border-slate-200/90 bg-white p-0.5 shadow-[0_1px_4px_rgba(15,41,74,0.06)] shrink-0"
             />
             <div>
-              <span className="font-bold text-[#0F294A]">VietSource Global</span> ·{' '}
+              <span className="text-sm font-bold text-[#0F294A]">
+                Viet<span className="text-[#1D4ED8]">Source</span> Global
+              </span>{' '}
+              ·{' '}
               {isVi
                 ? 'Sàn xuất khẩu bán sỉ & kênh mua lẻ VietExpress Việt Nam · Hiệp định EVFTA / CPTPP'
                 : 'Vietnam Export B2B Marketplace & VietExpress Retail · EVFTA / CPTPP Trade Hub'}

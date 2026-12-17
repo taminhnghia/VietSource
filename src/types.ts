@@ -516,6 +516,32 @@ export interface BondedWarehouseStock {
   isDemo?: boolean;
 }
 
+export type FactoringStatus = 'pending' | 'approved' | 'disbursed' | 'settled' | 'rejected';
+
+export interface InvoiceFactoringRequest {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  supplierId: string;
+  supplierOwnerUid: string;
+  supplierName: string;
+  buyerName: string;
+  invoiceTotalUsd: number;
+  advancePct: number;
+  advanceAmountUsd: number;
+  termDays: 30 | 60;
+  feePct: number;
+  feeUsd: number;
+  netDisbursementUsd: number;
+  blTrackingRef: string;
+  qcPassed: boolean;
+  status: FactoringStatus;
+  reviewNotes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  isDemo?: boolean;
+}
+
 export type ActivePage =
   | 'b2b'
   | 'retail'

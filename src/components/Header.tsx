@@ -31,20 +31,20 @@ export function Header({ activePage, onNavigate, lang, t }: HeaderProps) {
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-[0_1px_2px_rgba(15,41,74,0.04)]">
-        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Brand Logo Mark + Wordmark */}
+        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 h-16 md:h-[74px] flex items-center justify-between gap-4 md:gap-8">
+          {/* Zone 1: Brand Logo Mark + Wordmark (Balanced Executive Scale) */}
           <button
             type="button"
             onClick={() => onNavigate('b2b')}
-            className="inline-flex items-center gap-2 text-lg md:text-xl font-bold tracking-tight text-[#0F294A] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-lg"
+            className="inline-flex items-center gap-2.5 sm:gap-3 text-xl md:text-[22px] font-bold tracking-tight text-[#0F294A] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-xl"
           >
             <img
               src={BRAND_ASSETS.logo}
               alt="VietSource Logo"
               referrerPolicy="no-referrer"
-              className="w-7 h-7 md:w-8 md:h-8 rounded-lg object-contain border border-slate-200/80 bg-white"
+              className="w-10 h-10 md:w-12 md:h-12 rounded-xl object-contain border border-slate-200/90 bg-white p-0.5 shadow-[0_1px_4px_rgba(15,41,74,0.06)]"
             />
-            <span>
+            <span className="leading-none">
               Viet<span className="text-[#1D4ED8]">Source</span>
             </span>
           </button>

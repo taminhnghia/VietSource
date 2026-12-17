@@ -548,6 +548,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "supplierId", "supplierOwnerUid", "supplierName", "productId", "productTitle", "category", "imageUrl", "warehouseHub", "deliveryHours", "unitPriceUsd", "minOrderQty", "availableUnits", "unit", "hsCode", "customsCleared", "status", "createdAt", "updatedAt"]
+    },
+    "InvoiceFactoringRequest": {
+      "title": "InvoiceFactoringRequest",
+      "description": "Export invoice factoring & working capital advance requests (up to 80% of shipped/QC-passed Escrow orders) submitted by Vietnamese suppliers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "orderCode": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "supplierId": { "type": "string" },
+        "supplierOwnerUid": { "type": "string" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "invoiceTotalUsd": { "type": "number" },
+        "advancePct": { "type": "number" },
+        "advanceAmountUsd": { "type": "number" },
+        "termDays": { "type": "number", "enum": [30, 60] },
+        "feePct": { "type": "number" },
+        "feeUsd": { "type": "number" },
+        "netDisbursementUsd": { "type": "number" },
+        "blTrackingRef": { "type": "string", "maxLength": 120 },
+        "qcPassed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "disbursed", "settled", "rejected"] },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "orderCode", "supplierId", "supplierOwnerUid", "supplierName", "buyerName", "invoiceTotalUsd", "advancePct", "advanceAmountUsd", "termDays", "feePct", "feeUsd", "netDisbursementUsd", "blTrackingRef", "qcPassed", "status", "reviewNotes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -642,6 +670,10 @@
     "/bonded_inventory/{itemId}": {
       "schema": { "$ref": "#/entities/BondedWarehouseStock" },
       "description": "Pre-positioned Vietnam export stock stored in overseas bonded warehouses for 24-48h local fulfillment."
+    },
+    "/invoice_factorings/{factoringId}": {
+      "schema": { "$ref": "#/entities/InvoiceFactoringRequest" },
+      "description": "Export invoice factoring applications for instant 80% working capital advances, isolated to factory owner or platform admin."
     }
   }
 }

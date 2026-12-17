@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BellRing, CheckCircle2, FileText, Gavel, Plus, Scale, Send, Sparkles } from 'lucide-react';
+import { Banknote, BellRing, CheckCircle2, FileText, Gavel, Plus, Radar, Scale, Send, Sparkles } from 'lucide-react';
 import {
   CurrencyCode,
+  EscrowOrder,
   Incoterm,
   LangCode,
   ProductCategory,
@@ -24,17 +25,23 @@ import { matchesGlobalQuery } from '../lib/globalSearch';
 import { matchQualifiedSuppliersForRfq } from '../lib/rfqMatcher';
 import { ReverseAuctionHub } from './ReverseAuctionHub';
 import { RfqQuoteMatrixModal } from './RfqQuoteMatrixModal';
+import { HsTariffRadar } from './HsTariffRadar';
+import { InvoiceFactoringHub } from './InvoiceFactoringHub';
+
+export type RfqSubView = 'rfq' | 'auction' | 'hs_radar' | 'factoring';
 
 interface RfqMarketplaceViewProps {
   rfqs: RfqRequest[];
   suppliers: SupplierStorefront[];
   products: ProductListing[];
   mySuppliers: SupplierStorefront[];
+  orders?: EscrowOrder[];
   lang: LangCode;
   currency: CurrencyCode;
   t: Dictionary;
   searchQuery?: string;
   focusRfqId?: string | null;
+  requestedSubView?: RfqSubView;
   onClearFocusRfq?: () => void;
   onRefreshCatalog: () => Promise<void>;
   onOrderCreated: (msg: string) => void;
@@ -54,11 +61,13 @@ export function RfqMarketplaceView({
   suppliers,
   products,
   mySuppliers,
+  orders = [],
   lang,
   currency,
   t,
   searchQuery = '',
   focusRfqId = null,
+  requestedSubView,
   onClearFocusRfq,
   onRefreshCatalog,
   onOrderCreated,
@@ -86,12 +95,18 @@ export function RfqMarketplaceView({
   const [quoteIncoterm, setQuoteIncoterm] = useState<Incoterm>('FOB');
   const [quoteNotes, setQuoteNotes] = useState('');
 
-  const [activeSubView, setActiveSubView] = useState<'rfq' | 'auction'>('rfq');
+  const [activeSubView, setActiveSubView] = useState<RfqSubView>(requestedSubView || 'rfq');
   const [expandedRfqId, setExpandedRfqId] = useState<string | null>(null);
   const [expandedMatchRfqId, setExpandedMatchRfqId] = useState<string | null>(null);
   const [matrixRfq, setMatrixRfq] = useState<RfqRequest | null>(null);
   const [quotesMap, setQuotesMap] = useState<Record<string, RfqQuote[]>>({});
   const [dispatchedRfqIds, setDispatchedRfqIds] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (requestedSubView) {
+      setActiveSubView(requestedSubView);
+    }
+  }, [requestedSubView]);
 
   // Live preview of qualified Vietnamese factories while composing a new RFQ
   const draftQualifiedFactories = useMemo(
@@ -355,12 +370,12 @@ export function RfqMarketplaceView({
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* 2-Tab Sub-Navigation: RFQ Exchange vs Timed Live Reverse Auction */}
+      {/* 4-Tab Trade Intelligence & Finance Sub-Navigation */}
       <div className="bg-white border border-slate-200 rounded-xl p-1.5 inline-flex flex-wrap items-center gap-1.5 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveSubView('rfq')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
             activeSubView === 'rfq'
               ? 'bg-[#1D4ED8] text-white shadow-xs'
               : 'text-slate-700 hover:bg-slate-50'
@@ -373,14 +388,40 @@ export function RfqMarketplaceView({
         <button
           type="button"
           onClick={() => setActiveSubView('auction')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
             activeSubView === 'auction'
               ? 'bg-[#1D4ED8] text-white shadow-xs'
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
           <Gavel className={`w-3.5 h-3.5 ${activeSubView === 'auction' ? 'text-sky-200' : 'text-[#0284C7]'}`} />
-          {isVi ? 'Đấu giá ngược 30 phút (Trực tiếp)' : 'Timed Reverse Auction (Live)'}
+          {isVi ? 'Đấu giá ngược (Trực tiếp)' : 'Live Reverse Auction'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('hs_radar')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'hs_radar'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Radar className={`w-3.5 h-3.5 ${activeSubView === 'hs_radar' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
+          {isVi ? 'Radar Thuế HS & Hạn ngạch' : 'HS Tariff & Quota Radar'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('factoring')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'factoring'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Banknote className={`w-3.5 h-3.5 ${activeSubView === 'factoring' ? 'text-sky-200' : 'text-[#0284C7]'}`} />
+          {isVi ? 'Ứng vốn Hóa đơn (80%)' : 'Invoice Factoring (80%)'}
         </button>
       </div>
 
@@ -390,6 +431,26 @@ export function RfqMarketplaceView({
           lang={lang}
           currency={currency}
           onOrderCreated={onOrderCreated}
+        />
+      ) : activeSubView === 'hs_radar' ? (
+        <HsTariffRadar
+          lang={lang}
+          currency={currency}
+          onStartRfqWithHs={(preset) => {
+            setTitle(preset.title);
+            setCategory(preset.category);
+            setDestinationPort(preset.destinationPort);
+            setDetails(preset.details);
+            setActiveSubView('rfq');
+            setShowPostForm(true);
+          }}
+        />
+      ) : activeSubView === 'factoring' ? (
+        <InvoiceFactoringHub
+          orders={orders}
+          mySuppliers={mySuppliers}
+          lang={lang}
+          currency={currency}
         />
       ) : (
         <>

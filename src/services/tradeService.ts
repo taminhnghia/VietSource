@@ -28,6 +28,7 @@ import {
   GroupBuyPool,
   Incoterm,
   InquiryMessage,
+  InvoiceFactoringRequest,
   LclConsolidationPool,
   LclSlotBooking,
   OrderIncoterm,
@@ -2424,5 +2425,151 @@ export async function reserveBondedStock(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `bonded_inventory/${item.id}`);
+  }
+}
+
+// =========================================================================
+// 18. Export Invoice Factoring Hub (/invoice_factorings/{factoringId})
+// =========================================================================
+export function getDemoFactoringRequests(): InvoiceFactoringRequest[] {
+  return [
+    {
+      id: 'demo_fac_01',
+      orderId: 'demo_ord_coffee_eu',
+      orderCode: 'VS-2026-8841',
+      supplierId: 'sup_highland_coffee',
+      supplierOwnerUid: 'demo_factory_1',
+      supplierName: 'Nông sản Xuất khẩu Cao Nguyên Đắk Lắk',
+      buyerName: 'Nordic Roasters GmbH (Đức)',
+      invoiceTotalUsd: 54000,
+      advancePct: 80,
+      advanceAmountUsd: 43200,
+      termDays: 30,
+      feePct: 1.2,
+      feeUsd: 518.4,
+      netDisbursementUsd: 42681.6,
+      blTrackingRef: 'MAEU-2612-CATLAI-9941',
+      qcPassed: true,
+      status: 'disbursed',
+      reviewNotes: 'Đã đối chiếu B/L gốc & Chứng thư kiểm định SGS · Giải ngân trong 18 giờ.',
+      isDemo: true,
+    },
+    {
+      id: 'demo_fac_02',
+      orderId: 'demo_ord_wood_us',
+      orderCode: 'VS-2026-8902',
+      supplierId: 'sup_binhduong_wood',
+      supplierOwnerUid: 'demo_factory_2',
+      supplierName: 'Nội thất Xuất khẩu Bình Dương FSC',
+      buyerName: 'Pacific Living Home Inc. (Hoa Kỳ)',
+      invoiceTotalUsd: 38500,
+      advancePct: 75,
+      advanceAmountUsd: 28875,
+      termDays: 60,
+      feePct: 2.1,
+      feeUsd: 606.38,
+      netDisbursementUsd: 28268.62,
+      blTrackingRef: 'ONEU-2612-CAIMEP-4410',
+      qcPassed: true,
+      status: 'approved',
+      reviewNotes: 'Đủ điều kiện chiết khấu xuất khẩu · Đang chờ lệnh chuyển khoản ngân hàng.',
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToInvoiceFactorings(
+  uid: string,
+  isAdmin: boolean,
+  onUpdate: (items: InvoiceFactoringRequest[]) => void,
+): () => void {
+  const q = isAdmin
+    ? query(collection(db, 'invoice_factorings'), limit(50))
+    : query(
+        collection(db, 'invoice_factorings'),
+        where('supplierOwnerUid', '==', uid),
+        limit(30),
+      );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as InvoiceFactoringRequest));
+    },
+    (err) => {
+      console.warn('Invoice factoring subscription warning:', err);
+    },
+  );
+}
+
+export async function createInvoiceFactoringRequest(input: {
+  orderId: string;
+  orderCode: string;
+  supplierId: string;
+  supplierName: string;
+  buyerName: string;
+  invoiceTotalUsd: number;
+  advancePct: number;
+  termDays: 30 | 60;
+  blTrackingRef: string;
+  qcPassed: boolean;
+}): Promise<InvoiceFactoringRequest> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `fac_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const clampedTotal = Math.max(100, Number(input.invoiceTotalUsd) || 1000);
+  const clampedPct = Math.max(10, Math.min(80, Math.round(input.advancePct || 80)));
+  const advanceAmountUsd = Number(((clampedTotal * clampedPct) / 100).toFixed(2));
+  const feePct = input.termDays === 60 ? 2.1 : 1.2;
+  const feeUsd = Number(((advanceAmountUsd * feePct) / 100).toFixed(2));
+  const netDisbursementUsd = Number((advanceAmountUsd - feeUsd).toFixed(2));
+
+  const record: InvoiceFactoringRequest = {
+    id,
+    orderId: clampString(input.orderId || id, 128),
+    orderCode: clampString(input.orderCode || 'VS-EXP-NEW', 60),
+    supplierId: clampString(input.supplierId || 'sup_direct', 128),
+    supplierOwnerUid: uid,
+    supplierName: clampString(input.supplierName, 160),
+    buyerName: clampString(input.buyerName, 140),
+    invoiceTotalUsd: clampedTotal,
+    advancePct: clampedPct,
+    advanceAmountUsd,
+    termDays: input.termDays,
+    feePct,
+    feeUsd,
+    netDisbursementUsd,
+    blTrackingRef: clampString(input.blTrackingRef || '', 120),
+    qcPassed: Boolean(input.qcPassed),
+    status: 'pending',
+    reviewNotes: '',
+  };
+
+  try {
+    await setDoc(doc(db, 'invoice_factorings', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `invoice_factorings/${id}`);
+  }
+}
+
+export async function reviewInvoiceFactoringAsAdmin(
+  factoringId: string,
+  status: 'approved' | 'disbursed' | 'settled' | 'rejected',
+  reviewNotes: string,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'invoice_factorings', factoringId), {
+      status,
+      reviewNotes: clampString(reviewNotes, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `invoice_factorings/${factoringId}`);
   }
 }

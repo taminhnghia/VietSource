@@ -1,4 +1,16 @@
-import { ArrowUpRight, Check, Container, QrCode, Scale, ShieldCheck, SlidersHorizontal, Truck } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Banknote,
+  Check,
+  Container,
+  Palette,
+  QrCode,
+  Radar,
+  Scale,
+  ShieldCheck,
+  SlidersHorizontal,
+  Truck,
+} from 'lucide-react';
 import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../types';
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { HERO_IMAGE } from '../data/seedCatalog';
@@ -24,6 +36,9 @@ interface B2BMarketplaceViewProps {
   onOpenLcl?: () => void;
   onOpenPassport?: () => void;
   onOpenBonded?: () => void;
+  onOpenOemStudio?: () => void;
+  onOpenHsRadar?: () => void;
+  onOpenFactoring?: () => void;
 }
 
 const CATEGORIES: ProductCategory[] = [
@@ -54,6 +69,9 @@ export function B2BMarketplaceView({
   onOpenLcl,
   onOpenPassport,
   onOpenBonded,
+  onOpenOemStudio,
+  onOpenHsRadar,
+  onOpenFactoring,
 }: B2BMarketplaceViewProps) {
   const isVi = lang === 'vi';
 
@@ -226,6 +244,66 @@ export function B2BMarketplaceView({
               </div>
               <p className="text-xs text-slate-600">
                 {isVi ? 'Đặt giao nội địa 24–48 giờ, không chờ tàu biển' : '24–48h local dispatch with zero ocean wait'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenOemStudio}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Palette className="w-4 h-4" />
+                {isVi ? 'Phòng Thử Mẫu OEM 3D' : 'OEM 3D Mockup Studio'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'In logo lên bao bì & xuất file PNG 1200px' : 'Live 3D Packaging Logo Proof & PNG Export'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Thử túi cà phê, hộp thiếc, carton & gửi xưởng 1 chạm' : 'Customize coffee bags, tins, cartons & send OEM RFQ'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenHsRadar}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Radar className="w-4 h-4" />
+                {isVi ? 'Radar Thuế HS & Hạn ngạch FTA' : 'HS Tariff & Quota Radar'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'So sánh thuế EVFTA · CPTPP · Cảnh báo EUDR' : 'Compare MFN vs FTA Savings & Compliance Alerts'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Tính tiền thuế tiết kiệm & tạo Báo giá kèm mã HS' : 'Calculate duty savings & launch RFQ with HS specs'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenFactoring}
+            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5">
+                <Banknote className="w-4 h-4" />
+                {isVi ? 'Chiết khấu Hóa đơn Xuất khẩu 80%' : 'Export Invoice Factoring (80%)'}
+              </div>
+              <div className="text-sm font-bold text-[#0F294A] group-hover:text-[#1D4ED8] transition-colors">
+                {isVi ? 'Ứng vốn trong 24h theo đơn ký quỹ & B/L' : 'Instant 24h Working Capital Post-QC & B/L'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {isVi ? 'Phí minh bạch 1.2%/30 ngày · Không cần thế chấp' : 'Flat 1.2%/30d fee backed by Escrow orders'}
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
