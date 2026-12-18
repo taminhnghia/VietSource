@@ -1477,9 +1477,10 @@ export function WorkspaceConsole({
               </button>
             </div>
 
-            {/* 3-in-1 Quick Storefront Builder, Fast Brand Decorator & Bulk CSV/Excel Uploader */}
+            {/* 5-in-1 Enterprise Storefront Builder, Plans & Duration, Visual Customizer, Product Showcase & Bulk CSV */}
             <QuickStorefrontStudio
               mySuppliers={mySuppliers}
+              myProducts={myProducts}
               lang={lang}
               currency={currency}
               isAdmin={isAdmin}

@@ -131,15 +131,9 @@ export function GlobalSearchBar({
     }
   };
 
-  // Global keyboard shortcut: Cmd/Ctrl + K or "/" (when not typing in an input)
+  // Global keyboard shortcut: "/" focuses inline search (Ctrl/Cmd + K opens Spotlight Command Palette)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-        setOpen(true);
-        return;
-      }
       if (
         e.key === '/' &&
         document.activeElement?.tagName !== 'INPUT' &&

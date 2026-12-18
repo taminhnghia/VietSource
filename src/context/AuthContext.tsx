@@ -41,10 +41,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [isAdminGrant, setIsAdminGrant] = useState(false);
 
-  const loadOrCreateProfile = async (firebaseUser: User) => {
+  const loadOrCreateProfile = async (firebaseUser: User, attempt = 0): Promise<void> => {
     const userPath = `users/${firebaseUser.uid}`;
     const isBootstrapped =
       firebaseUser.emailVerified && firebaseUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
+
+    const fallbackProfile: UserProfile = {
+      uid: firebaseUser.uid,
+      displayName: clampString(firebaseUser.displayName || 'Global Trade Member', 120),
+      email: clampString(firebaseUser.email || '', 180),
+      companyName: '',
+      country: 'Vietnam',
+      phone: '',
+      role: isBootstrapped ? 'admin' : 'buyer',
+      supplierId: '',
+    };
 
     try {
       const userRef = doc(db, 'users', firebaseUser.uid);
@@ -54,22 +65,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = snap.data() as UserProfile;
         setProfile(data);
       } else {
-        const initialProfile: UserProfile = {
-          uid: firebaseUser.uid,
-          displayName: clampString(firebaseUser.displayName || 'Global Trade Member', 120),
-          email: clampString(firebaseUser.email || '', 180),
-          companyName: '',
-          country: 'Vietnam',
-          phone: '',
-          role: isBootstrapped ? 'admin' : 'buyer',
-          supplierId: '',
-        };
         await setDoc(userRef, {
-          ...initialProfile,
+          ...fallbackProfile,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        setProfile(initialProfile);
+        setProfile(fallbackProfile);
       }
 
       if (isBootstrapped) {
@@ -83,6 +84,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch (error) {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      const isTransientOffline =
+        msg.includes('client is offline') ||
+        msg.includes('unavailable') ||
+        msg.includes('failed to fetch') ||
+        msg.includes('network');
+
+      if (isTransientOffline) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1200));
+          return loadOrCreateProfile(firebaseUser, 1);
+        }
+        // Gracefully hydrate session profile so UI works smoothly until connection recovers
+        setProfile((prev) => prev || fallbackProfile);
+        if (isBootstrapped) setIsAdminGrant(true);
+        return;
+      }
+
       handleFirestoreError(error, OperationType.GET, userPath);
     }
   };

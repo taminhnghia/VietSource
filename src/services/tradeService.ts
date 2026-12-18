@@ -17,6 +17,7 @@ import { auth, db } from '../lib/firebase';
 import { clampString, handleFirestoreError, OperationType, sanitizeId } from '../lib/firestoreError';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS, PRODUCT_IMAGES } from '../data/seedCatalog';
 import {
+  BlanketContract,
   BondedHubName,
   BondedWarehouseStock,
   CurrencyCode,
@@ -24,6 +25,7 @@ import {
   DropshipChannel,
   DropshipListing,
   EscrowOrder,
+  FactoryComplianceCert,
   FactoryTour,
   GroupBuyPool,
   Incoterm,
@@ -64,10 +66,10 @@ export const DEMO_GROUP_BUYS: GroupBuyPool[] = [
   {
     id: 'gb_vn_coffee_eu',
     creatorUid: 'demo_pool_creator',
-    productId: 'prod_vn_arabica_robusta',
-    productTitle: 'Single-Origin Sơn La Arabica & Bảo Lộc Fine Robusta (1kg Export Bags)',
-    supplierId: 'sup_daklak_roastery',
-    supplierName: 'Highland Roar Coffee Export JSC',
+    productId: 'prod_trungnguyen_specialty_coffee',
+    productTitle: 'Cà phê Nhân Xanh & Rang Xay Trung Nguyên Legend Buôn Ma Thuột (Túi 1kg Xuất khẩu)',
+    supplierId: 'sup_trungnguyen_legend',
+    supplierName: 'Tập đoàn Trung Nguyên Legend',
     imageUrl: PRODUCT_IMAGES.coffee,
     targetMoq: 100,
     pledgedQty: 74,
@@ -81,10 +83,10 @@ export const DEMO_GROUP_BUYS: GroupBuyPool[] = [
   {
     id: 'gb_battrang_ceramic_set',
     creatorUid: 'demo_pool_creator',
-    productId: 'prod_battrang_stoneware_set',
-    productTitle: 'Bát Tràng Matte Speckled Stoneware 12-Piece Tableware Set',
-    supplierId: 'sup_battrang_heritage',
-    supplierName: 'Bát Tràng Heritage Ceramics Workshop',
+    productId: 'prod_quangvinh_stoneware',
+    productTitle: 'Bộ đồ ăn Gốm Sứ Men Hỏa Biến Bát Tràng Quang Vinh (12 Món Xuất khẩu)',
+    supplierId: 'sup_quangvinh_battrang',
+    supplierName: 'Công ty TNHH Gốm Sứ Quang Vinh Bát Tràng',
     imageUrl: PRODUCT_IMAGES.ceramic,
     targetMoq: 60,
     pledgedQty: 46,
@@ -98,10 +100,10 @@ export const DEMO_GROUP_BUYS: GroupBuyPool[] = [
   {
     id: 'gb_bamboo_linen_shirt',
     creatorUid: 'demo_pool_creator',
-    productId: 'prod_bamboo_linen_shirt',
-    productTitle: 'Organic Cotton & Bamboo-Linen Tailored Export Shirt',
-    supplierId: 'sup_saigon_ecoloom',
-    supplierName: 'Saigon Eco-Loom Textiles JSC',
+    productId: 'prod_tcm_bamboo_shirt',
+    productTitle: 'Áo sơ mi Sợi Tre & Cotton Hữu Cơ Thành Công (TCM) Xuất khẩu Mỹ/EU',
+    supplierId: 'sup_thanhcong_tcm',
+    supplierName: 'CTCP Dệt May – Đầu Tư – Thương Mại Thành Công (TCM)',
     imageUrl: PRODUCT_IMAGES.garment,
     targetMoq: 150,
     pledgedQty: 118,
@@ -259,6 +261,15 @@ export async function registerSupplierStorefront(input: {
   annualExportUsd: string;
   description: string;
   isAdminUser: boolean;
+  themePreset?: NonNullable<SupplierStorefront['themePreset']>;
+  layoutStyle?: NonNullable<SupplierStorefront['layoutStyle']>;
+  tagline?: string;
+  announcementBar?: string;
+  heroCtaText?: string;
+  membershipPlan?: NonNullable<SupplierStorefront['membershipPlan']>;
+  membershipDurationMonths?: number;
+  membershipExpiresAt?: string;
+  coverImage?: string;
 }): Promise<SupplierStorefront> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in required');
@@ -271,8 +282,13 @@ export async function registerSupplierStorefront(input: {
     garment_textile: PRODUCT_IMAGES.garment,
     cnc_electronics: PRODUCT_IMAGES.cnc,
     ceramics_craft: PRODUCT_IMAGES.ceramic,
-    packaging_logistics: PRODUCT_IMAGES.coffee,
+    packaging_logistics: PRODUCT_IMAGES.packaging,
   };
+
+  const durationMonths = Math.min(60, Math.max(1, Math.round(input.membershipDurationMonths || 12)));
+  const expDate = new Date();
+  expDate.setMonth(expDate.getMonth() + durationMonths);
+  const expiresIso = input.membershipExpiresAt || expDate.toISOString().slice(0, 10);
 
   const record: SupplierStorefront = {
     id,
@@ -286,13 +302,32 @@ export async function registerSupplierStorefront(input: {
     oemOdm: input.oemOdm,
     retailEnabled: input.retailEnabled,
     yearEstablished: Math.min(2030, Math.max(1950, Number(input.yearEstablished) || 2018)),
-    employeeRange: clampString(input.employeeRange || '50–150 staff', 60),
+    employeeRange: clampString(input.employeeRange || '50–150 nhân sự', 60),
     annualExportUsd: clampString(input.annualExportUsd || '$2M – $5M', 60),
-    responseRatePct: 95,
+    responseRatePct: 96,
     status: input.isAdminUser ? 'verified' : 'pending_verification',
     tier: input.isAdminUser ? 'verified_factory' : 'standard',
     description: clampString(input.description, 1200),
-    coverImage: coverMap[input.mainCategory],
+    coverImage: clampString(input.coverImage || coverMap[input.mainCategory], 300),
+    themePreset: input.themePreset || 'royal_sapphire',
+    layoutStyle: input.layoutStyle || 'showcase',
+    tagline: clampString(input.tagline || '', 160),
+    announcementBar: clampString(input.announcementBar || '', 180),
+    heroCtaText: clampString(input.heroCtaText || '', 60),
+    membershipPlan: input.membershipPlan || 'verified_pro',
+    membershipDurationMonths: durationMonths,
+    membershipExpiresAt: clampString(expiresIso, 30),
+    showcaseProductIds: [],
+    showcaseStyle: 'featured_grid',
+    visibleSections: [
+      'hero_banner',
+      'product_showcase',
+      'trust_scorecard',
+      'logistics_map',
+      'compliance_dossier',
+      'full_catalog',
+      'direct_inquiry',
+    ],
   };
 
   try {
@@ -330,21 +365,47 @@ export async function updateSupplierByOwner(
 export async function updateSupplierDecoration(
   supplierId: string,
   decoration: {
-    themePreset: NonNullable<SupplierStorefront['themePreset']>;
-    layoutStyle: NonNullable<SupplierStorefront['layoutStyle']>;
-    tagline: string;
-    coverImage: string;
+    themePreset?: NonNullable<SupplierStorefront['themePreset']>;
+    layoutStyle?: NonNullable<SupplierStorefront['layoutStyle']>;
+    tagline?: string;
+    coverImage?: string;
+    announcementBar?: string;
+    heroCtaText?: string;
+    membershipPlan?: NonNullable<SupplierStorefront['membershipPlan']>;
+    membershipDurationMonths?: number;
+    membershipExpiresAt?: string;
+    showcaseProductIds?: string[];
+    showcaseStyle?: NonNullable<SupplierStorefront['showcaseStyle']>;
+    visibleSections?: string[];
   },
 ): Promise<void> {
   const path = `suppliers/${supplierId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (decoration.themePreset !== undefined) payload.themePreset = decoration.themePreset;
+  if (decoration.layoutStyle !== undefined) payload.layoutStyle = decoration.layoutStyle;
+  if (decoration.tagline !== undefined) payload.tagline = clampString(decoration.tagline, 160);
+  if (decoration.coverImage !== undefined) payload.coverImage = clampString(decoration.coverImage, 300);
+  if (decoration.announcementBar !== undefined) payload.announcementBar = clampString(decoration.announcementBar, 180);
+  if (decoration.heroCtaText !== undefined) payload.heroCtaText = clampString(decoration.heroCtaText, 60);
+  if (decoration.membershipPlan !== undefined) payload.membershipPlan = decoration.membershipPlan;
+  if (decoration.membershipDurationMonths !== undefined) {
+    payload.membershipDurationMonths = Math.min(60, Math.max(1, Math.round(decoration.membershipDurationMonths)));
+  }
+  if (decoration.membershipExpiresAt !== undefined) {
+    payload.membershipExpiresAt = clampString(decoration.membershipExpiresAt, 30);
+  }
+  if (decoration.showcaseProductIds !== undefined) {
+    payload.showcaseProductIds = decoration.showcaseProductIds.slice(0, 6).map((s) => clampString(s, 80));
+  }
+  if (decoration.showcaseStyle !== undefined) payload.showcaseStyle = decoration.showcaseStyle;
+  if (decoration.visibleSections !== undefined) {
+    payload.visibleSections = decoration.visibleSections.slice(0, 8).map((s) => clampString(s, 80));
+  }
+
   try {
-    await updateDoc(doc(db, 'suppliers', supplierId), {
-      themePreset: decoration.themePreset,
-      layoutStyle: decoration.layoutStyle,
-      tagline: clampString(decoration.tagline, 160),
-      coverImage: clampString(decoration.coverImage, 300),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'suppliers', supplierId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1733,9 +1794,9 @@ export function getDemoReverseAuctions(): ReverseAuction[] {
       destinationPort: 'Cảng Hamburg, Đức',
       startCeilingUsd: 5.4,
       currentBestUsd: 4.92,
-      leadingSupplierId: 'sup_daklak_roastery',
-      leadingSupplierOwnerUid: 'seed_owner_roastery',
-      leadingSupplierName: 'Highland Roar Coffee Export JSC',
+      leadingSupplierId: 'sup_trungnguyen_legend',
+      leadingSupplierOwnerUid: 'seed_owner_trungnguyen',
+      leadingSupplierName: 'Tập đoàn Trung Nguyên Legend',
       bidCount: 5,
       endsAtMs: now + 26 * 60 * 1000,
       status: 'live',
@@ -1755,9 +1816,9 @@ export function getDemoReverseAuctions(): ReverseAuction[] {
       destinationPort: 'Los Angeles, Hoa Kỳ',
       startCeilingUsd: 198,
       currentBestUsd: 179.5,
-      leadingSupplierId: 'sup_binhduong_acacia',
-      leadingSupplierOwnerUid: 'seed_owner_furniture',
-      leadingSupplierName: 'Bình Dương Acacia & Rattan Craft Ltd.',
+      leadingSupplierId: 'sup_phutai_wood',
+      leadingSupplierOwnerUid: 'seed_owner_phutai',
+      leadingSupplierName: 'Công ty Cổ phần Phú Tài (PTB)',
       bidCount: 4,
       endsAtMs: now + 42 * 60 * 1000,
       status: 'live',
@@ -1777,9 +1838,9 @@ export function getDemoReverseAuctions(): ReverseAuction[] {
       destinationPort: 'Tokyo / Yokohama, Nhật Bản',
       startCeilingUsd: 26.5,
       currentBestUsd: 23.8,
-      leadingSupplierId: 'sup_bacninh_apex_cnc',
-      leadingSupplierOwnerUid: 'seed_owner_cnc',
-      leadingSupplierName: 'Bắc Ninh Apex CNC Precision Co.',
+      leadingSupplierId: 'sup_thaco_industries',
+      leadingSupplierOwnerUid: 'seed_owner_thaco',
+      leadingSupplierName: 'Tập đoàn Công nghiệp Trường Hải (THACO Industries)',
       bidCount: 3,
       endsAtMs: now + 54 * 60 * 1000,
       status: 'live',
@@ -2571,5 +2632,321 @@ export async function reviewInvoiceFactoringAsAdmin(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `invoice_factorings/${factoringId}`);
+  }
+}
+
+// =========================================================================
+// 19. Blanket PO Recurring Contracts (/blanket_orders/{contractId})
+// =========================================================================
+export function getDemoBlanketContracts(): BlanketContract[] {
+  return [
+    {
+      id: 'demo_bpo_01',
+      contractCode: 'BPO-2026-EU-01',
+      buyerUid: 'demo_buyer_eu',
+      buyerName: 'Nordic Roast Imports GmbH (Đức)',
+      supplierId: 'sup_intimex_group',
+      supplierOwnerUid: 'seed_owner_intimex',
+      supplierName: 'Công ty Cổ phần Tập đoàn Intimex (Intimex Group)',
+      productTitle: 'Cà phê Nhân Xanh Robusta Sàng 18 Đắk Lắk (Khóa giá FOB 12 tháng)',
+      category: 'agri_coffee',
+      lockedUnitPriceUsd: 4.55,
+      spotPriceUsd: 5.15,
+      qtyPerShipment: 18000,
+      unit: 'kg',
+      totalShipments: 12,
+      releasedShipments: 4,
+      incoterm: 'FOB',
+      destinationPort: 'Cảng Hamburg, Đức',
+      nextShipmentDate: '2027-01-15',
+      status: 'active',
+      isDemo: true,
+    },
+    {
+      id: 'demo_bpo_02',
+      contractCode: 'BPO-2026-US-08',
+      buyerUid: 'demo_buyer_us',
+      buyerName: 'Pacific Living Home Inc. (Hoa Kỳ)',
+      supplierId: 'sup_phutai_wood',
+      supplierOwnerUid: 'seed_owner_phutai',
+      supplierName: 'Công ty Cổ phần Phú Tài (Phu Tai Corp)',
+      productTitle: 'Bộ Bàn Ghế Gỗ Keo Tràm Ngoài Trời FSC 100% (Giao định kỳ 6 tháng)',
+      category: 'wood_furniture',
+      lockedUnitPriceUsd: 72,
+      spotPriceUsd: 81,
+      qtyPerShipment: 320,
+      unit: 'bộ',
+      totalShipments: 6,
+      releasedShipments: 2,
+      incoterm: 'FOB',
+      destinationPort: 'Cảng Los Angeles, Hoa Kỳ',
+      nextShipmentDate: '2027-01-20',
+      status: 'active',
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToBlanketContracts(
+  uid: string,
+  isAdmin: boolean,
+  onUpdate: (items: BlanketContract[]) => void,
+): () => void {
+  const q = isAdmin
+    ? query(collection(db, 'blanket_orders'), limit(40))
+    : query(collection(db, 'blanket_orders'), where('buyerUid', '==', uid), limit(30));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as BlanketContract));
+    },
+    (err) => {
+      console.warn('Blanket contracts subscription warning:', err);
+    },
+  );
+}
+
+export async function createBlanketContract(input: {
+  buyerName: string;
+  supplier: SupplierStorefront;
+  productTitle: string;
+  category: ProductCategory;
+  lockedUnitPriceUsd: number;
+  spotPriceUsd: number;
+  qtyPerShipment: number;
+  unit: string;
+  totalShipments: 6 | 12;
+  incoterm: Incoterm;
+  destinationPort: string;
+  nextShipmentDate: string;
+}): Promise<BlanketContract> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `bpo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const code = `BPO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+  const locked = Math.max(0.1, Number(input.lockedUnitPriceUsd) || 1);
+  const spot = Math.max(locked, Number(input.spotPriceUsd) || locked * 1.1);
+
+  const record: BlanketContract = {
+    id,
+    contractCode: code,
+    buyerUid: uid,
+    buyerName: clampString(input.buyerName || 'Global Buyer', 140),
+    supplierId: input.supplier.id,
+    supplierOwnerUid: input.supplier.ownerUid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    productTitle: clampString(input.productTitle, 200),
+    category: input.category,
+    lockedUnitPriceUsd: Number(locked.toFixed(2)),
+    spotPriceUsd: Number(spot.toFixed(2)),
+    qtyPerShipment: Math.max(1, Math.round(input.qtyPerShipment || 100)),
+    unit: clampString(input.unit || 'kg', 30),
+    totalShipments: input.totalShipments,
+    releasedShipments: 0,
+    incoterm: input.incoterm,
+    destinationPort: clampString(input.destinationPort || 'Cảng Rotterdam, EU', 120),
+    nextShipmentDate: clampString(input.nextShipmentDate || '2027-01-15', 40),
+    status: 'active',
+  };
+
+  try {
+    await setDoc(doc(db, 'blanket_orders', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `blanket_orders/${id}`);
+  }
+}
+
+export async function releaseNextBlanketTranche(contract: BlanketContract): Promise<void> {
+  if (contract.isDemo) return;
+  const nextCount = Math.min(contract.totalShipments, contract.releasedShipments + 1);
+  const nextStatus: BlanketContract['status'] =
+    nextCount >= contract.totalShipments ? 'completed' : 'active';
+  const curDate = new Date(contract.nextShipmentDate || Date.now());
+  curDate.setMonth(curDate.getMonth() + 1);
+  const nextDateStr = Number.isNaN(curDate.getTime())
+    ? '2027-02-15'
+    : curDate.toISOString().slice(0, 10);
+
+  try {
+    await updateDoc(doc(db, 'blanket_orders', contract.id), {
+      releasedShipments: nextCount,
+      nextShipmentDate: nextDateStr,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `blanket_orders/${contract.id}`);
+  }
+}
+
+// =========================================================================
+// 20. Factory Compliance & Certificate Vault (/compliance_certs/{certId})
+// =========================================================================
+export function getDemoComplianceCerts(): FactoryComplianceCert[] {
+  return [
+    {
+      id: 'demo_cert_trungnguyen',
+      supplierId: 'sup_trungnguyen_legend',
+      supplierOwnerUid: 'seed_owner_trungnguyen',
+      supplierName: 'Công ty Cổ phần Tập đoàn Trung Nguyên Legend',
+      standardName: 'BRCGS Food Safety Grade AA',
+      certNumber: 'BRC-VN-2025-88412',
+      issuer: 'SGS Việt Nam',
+      scope: 'Chế biến cà phê rang xay, hòa tan & đóng gói xuất khẩu toàn cầu',
+      issueDate: '2025-05-12',
+      expiryDate: '2027-05-12',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+    {
+      id: 'demo_cert_phutai',
+      supplierId: 'sup_phutai_wood',
+      supplierOwnerUid: 'seed_owner_phutai',
+      supplierName: 'Công ty Cổ phần Phú Tài (Phu Tai Corp)',
+      standardName: 'FSC Chain-of-Custody (FSC 100%)',
+      certNumber: 'FSC-C148920-VN',
+      issuer: 'Bureau Veritas',
+      scope: 'Sản xuất đồ gỗ nội ngoại thất xuất khẩu EU & Hoa Kỳ',
+      issueDate: '2024-02-01',
+      expiryDate: '2027-01-25',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+    {
+      id: 'demo_cert_may10',
+      supplierId: 'sup_garco10',
+      supplierOwnerUid: 'seed_owner_garco10',
+      supplierName: 'Tổng Công ty May 10 (Garco 10)',
+      standardName: 'OEKO-TEX Standard 100 & WRAP Gold',
+      certNumber: 'OEKO-HN-2025-4410',
+      issuer: 'Hohenstein / Intertek',
+      scope: 'Áo sơ mi, veston & trang phục dệt may xuất khẩu EU, Mỹ, Nhật',
+      issueDate: '2025-08-10',
+      expiryDate: '2027-08-10',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+    {
+      id: 'demo_cert_minhlong',
+      supplierId: 'sup_minhlong_ceramic',
+      supplierOwnerUid: 'seed_owner_minhlong',
+      supplierName: 'Công ty TNHH Minh Long I',
+      standardName: 'LFGB (EU) & FDA Food-Contact Lead-Free',
+      certNumber: 'TUV-BD-2025-9903',
+      issuer: 'TÜV Rheinland Việt Nam',
+      scope: 'Gốm sứ bàn ăn cao cấp nung 1380°C không chì & không cadimi',
+      issueDate: '2025-03-18',
+      expiryDate: '2027-03-18',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+    {
+      id: 'demo_cert_anphat',
+      supplierId: 'sup_anphat_bio',
+      supplierOwnerUid: 'seed_owner_anphat',
+      supplierName: 'Công ty Cổ phần Nhựa An Phát Xanh (An Phat Bioplastics)',
+      standardName: 'TÜV Austria OK Compost HOME (EN 13432)',
+      certNumber: 'OKC-HD-2024-7719',
+      issuer: 'TÜV Austria',
+      scope: 'Túi & bao bì sinh học phân hủy hoàn toàn xuất khẩu Châu Âu & Mỹ',
+      issueDate: '2024-01-10',
+      expiryDate: '2027-01-10',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+    {
+      id: 'demo_cert_thaco',
+      supplierId: 'sup_thaco_industries',
+      supplierOwnerUid: 'seed_owner_thaco',
+      supplierName: 'Tập đoàn Công nghiệp Trường Hải (THACO Industries)',
+      standardName: 'IATF 16949 & ISO 9001:2015',
+      certNumber: 'IATF-QN-2025-6102',
+      issuer: 'TÜV SÜD',
+      scope: 'Gia công CNC chính xác, khuôn mẫu & linh kiện cơ khí ô tô xuất khẩu',
+      issueDate: '2025-06-01',
+      expiryDate: '2028-06-01',
+      verifiedByAdmin: true,
+      isDemo: true,
+    },
+  ];
+}
+
+export function subscribeToComplianceCerts(
+  onUpdate: (items: FactoryComplianceCert[]) => void,
+): () => void {
+  const q = query(collection(db, 'compliance_certs'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as FactoryComplianceCert));
+    },
+    (err) => {
+      console.warn('Compliance certs subscription warning:', err);
+    },
+  );
+}
+
+export async function registerComplianceCert(input: {
+  supplier: SupplierStorefront;
+  standardName: string;
+  certNumber: string;
+  issuer: string;
+  scope: string;
+  issueDate: string;
+  expiryDate: string;
+  isAdmin: boolean;
+}): Promise<FactoryComplianceCert> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required');
+
+  const id = `cert_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const record: FactoryComplianceCert = {
+    id,
+    supplierId: input.supplier.id,
+    supplierOwnerUid: uid,
+    supplierName: clampString(input.supplier.companyName, 160),
+    standardName: clampString(input.standardName, 80),
+    certNumber: clampString(input.certNumber, 80),
+    issuer: clampString(input.issuer, 120),
+    scope: clampString(input.scope, 240),
+    issueDate: clampString(input.issueDate, 40),
+    expiryDate: clampString(input.expiryDate, 40),
+    verifiedByAdmin: Boolean(input.isAdmin),
+  };
+
+  try {
+    await setDoc(doc(db, 'compliance_certs', id), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `compliance_certs/${id}`);
+  }
+}
+
+export async function renewComplianceCert(
+  certId: string,
+  nextCertNumber: string,
+  nextIssueDate: string,
+  nextExpiryDate: string,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'compliance_certs', certId), {
+      certNumber: clampString(nextCertNumber, 80),
+      issueDate: clampString(nextIssueDate, 40),
+      expiryDate: clampString(nextExpiryDate, 40),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `compliance_certs/${certId}`);
   }
 }

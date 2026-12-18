@@ -53,9 +53,17 @@
         "tier": { "type": "string", "enum": ["standard", "verified_factory", "gold_exporter"] },
         "description": { "type": "string", "maxLength": 1200 },
         "coverImage": { "type": "string", "maxLength": 300 },
-        "themePreset": { "type": "string", "enum": ["navy_export", "terracotta_craft", "forest_eco", "graphite_cnc", "crimson_heritage"] },
-        "layoutStyle": { "type": "string", "enum": ["industrial", "showcase", "minimal"] },
+        "themePreset": { "type": "string", "enum": ["royal_sapphire", "azure_maritime", "pearl_minimal", "navy_export", "terracotta_craft", "forest_eco", "graphite_cnc", "crimson_heritage"] },
+        "layoutStyle": { "type": "string", "enum": ["industrial", "showcase", "minimal", "oem_factory", "export_catalog", "heritage_brand"] },
         "tagline": { "type": "string", "maxLength": 160 },
+        "announcementBar": { "type": "string", "maxLength": 180 },
+        "heroCtaText": { "type": "string", "maxLength": 60 },
+        "membershipPlan": { "type": "string", "enum": ["starter", "verified_pro", "gold_global"] },
+        "membershipDurationMonths": { "type": "number" },
+        "membershipExpiresAt": { "type": "string", "maxLength": 30 },
+        "showcaseProductIds": { "type": "array" },
+        "showcaseStyle": { "type": "string", "enum": ["featured_grid", "editorial_split", "wholesale_table"] },
+        "visibleSections": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -576,6 +584,56 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "orderId", "orderCode", "supplierId", "supplierOwnerUid", "supplierName", "buyerName", "invoiceTotalUsd", "advancePct", "advanceAmountUsd", "termDays", "feePct", "feeUsd", "netDisbursementUsd", "blTrackingRef", "qcPassed", "status", "reviewNotes", "createdAt", "updatedAt"]
+    },
+    "BlanketContract": {
+      "title": "BlanketContract",
+      "description": "6-month or 12-month recurring Blanket Purchase Orders locking fixed FOB prices with automated monthly Escrow releases.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "contractCode": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "buyerUid": { "type": "string" },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "supplierId": { "type": "string" },
+        "supplierOwnerUid": { "type": "string" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productTitle": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string" },
+        "lockedUnitPriceUsd": { "type": "number" },
+        "spotPriceUsd": { "type": "number" },
+        "qtyPerShipment": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "totalShipments": { "type": "number", "enum": [6, 12] },
+        "releasedShipments": { "type": "number" },
+        "incoterm": { "type": "string", "enum": ["EXW", "FOB", "CIF", "DDP"] },
+        "destinationPort": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nextShipmentDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "contractCode", "buyerUid", "buyerName", "supplierId", "supplierOwnerUid", "supplierName", "productTitle", "category", "lockedUnitPriceUsd", "spotPriceUsd", "qtyPerShipment", "unit", "totalShipments", "releasedShipments", "incoterm", "destinationPort", "nextShipmentDate", "status", "createdAt", "updatedAt"]
+    },
+    "FactoryComplianceCert": {
+      "title": "FactoryComplianceCert",
+      "description": "Verified manufacturer export certifications (ISO, FSC, FDA, BRCGS, OEKO-TEX, BSCI) with automated expiry monitoring.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierOwnerUid": { "type": "string" },
+        "supplierName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "standardName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "certNumber": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "issuer": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "scope": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "issueDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "expiryDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "verifiedByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "supplierOwnerUid", "supplierName", "standardName", "certNumber", "issuer", "scope", "issueDate", "expiryDate", "verifiedByAdmin", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -674,6 +732,14 @@
     "/invoice_factorings/{factoringId}": {
       "schema": { "$ref": "#/entities/InvoiceFactoringRequest" },
       "description": "Export invoice factoring applications for instant 80% working capital advances, isolated to factory owner or platform admin."
+    },
+    "/blanket_orders/{contractId}": {
+      "schema": { "$ref": "#/entities/BlanketContract" },
+      "description": "Long-term 6-12 month Blanket PO contracts with locked FOB prices and scheduled monthly Escrow releases."
+    },
+    "/compliance_certs/{certId}": {
+      "schema": { "$ref": "#/entities/FactoryComplianceCert" },
+      "description": "Publicly inspectable factory compliance certifications with expiry alerts and 1-click legal dossier export."
     }
   }
 }

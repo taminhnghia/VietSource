@@ -26,7 +26,7 @@ export function MatchNotificationBell({
   currency,
   onJumpToRfq,
 }: MatchNotificationBellProps) {
-  const { user, isAdmin } = useAuth();
+  const { user, authReady, isAdmin } = useAuth();
   const isVi = lang === 'vi';
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -39,14 +39,15 @@ export function MatchNotificationBell({
   });
 
   // Subscribe in real time to matched RFQs routed to this user's factories (or all for Admin)
+  const uid = user?.uid;
   useEffect(() => {
-    if (!user) {
+    if (!authReady || !uid) {
       setMatches([]);
       return;
     }
 
     const unsub = subscribeToIncomingRfqMatches(
-      user.uid,
+      uid,
       isAdmin,
       (items) => setMatches(items),
       (incoming) => {
@@ -79,7 +80,7 @@ export function MatchNotificationBell({
     );
 
     return () => unsub();
-  }, [user, isAdmin, isVi, currency, onJumpToRfq]);
+  }, [authReady, uid, isAdmin, isVi, currency, onJumpToRfq]);
 
   // Auto-dismiss live push toast after 9 seconds
   useEffect(() => {

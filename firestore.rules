@@ -90,7 +90,10 @@ service cloud.firestore {
           'id', 'ownerUid', 'companyName', 'province', 'industrialZone', 'mainCategory',
           'exportPorts', 'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished',
           'employeeRange', 'annualExportUsd', 'responseRatePct', 'status', 'tier',
-          'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline', 'createdAt', 'updatedAt'
+          'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline',
+          'announcementBar', 'heroCtaText', 'membershipPlan', 'membershipDurationMonths',
+          'membershipExpiresAt', 'showcaseProductIds', 'showcaseStyle', 'visibleSections',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
@@ -110,9 +113,17 @@ service cloud.firestore {
         && data.tier in ['standard', 'verified_factory', 'gold_exporter']
         && data.description is string && data.description.size() <= 1200
         && data.coverImage is string && data.coverImage.size() <= 300
-        && (!('themePreset' in data) || data.themePreset in ['navy_export', 'terracotta_craft', 'forest_eco', 'graphite_cnc', 'crimson_heritage'])
-        && (!('layoutStyle' in data) || data.layoutStyle in ['industrial', 'showcase', 'minimal'])
+        && (!('themePreset' in data) || data.themePreset in ['royal_sapphire', 'azure_maritime', 'pearl_minimal', 'navy_export', 'terracotta_craft', 'forest_eco', 'graphite_cnc', 'crimson_heritage'])
+        && (!('layoutStyle' in data) || data.layoutStyle in ['industrial', 'showcase', 'minimal', 'oem_factory', 'export_catalog', 'heritage_brand'])
         && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160))
+        && (!('announcementBar' in data) || (data.announcementBar is string && data.announcementBar.size() <= 180))
+        && (!('heroCtaText' in data) || (data.heroCtaText is string && data.heroCtaText.size() <= 60))
+        && (!('membershipPlan' in data) || data.membershipPlan in ['starter', 'verified_pro', 'gold_global'])
+        && (!('membershipDurationMonths' in data) || (data.membershipDurationMonths is number && data.membershipDurationMonths >= 1 && data.membershipDurationMonths <= 60))
+        && (!('membershipExpiresAt' in data) || (data.membershipExpiresAt is string && data.membershipExpiresAt.size() <= 30))
+        && (!('showcaseProductIds' in data) || isValidStringList(data.showcaseProductIds, 6))
+        && (!('showcaseStyle' in data) || data.showcaseStyle in ['featured_grid', 'editorial_split', 'wholesale_table'])
+        && (!('visibleSections' in data) || isValidStringList(data.visibleSections, 8))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -741,6 +752,68 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBlanketContract(data) {
+      return data.keys().hasAll([
+          'id', 'contractCode', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'productTitle', 'category', 'lockedUnitPriceUsd', 'spotPriceUsd',
+          'qtyPerShipment', 'unit', 'totalShipments', 'releasedShipments', 'incoterm',
+          'destinationPort', 'nextShipmentDate', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'contractCode', 'buyerUid', 'buyerName', 'supplierId', 'supplierOwnerUid',
+          'supplierName', 'productTitle', 'category', 'lockedUnitPriceUsd', 'spotPriceUsd',
+          'qtyPerShipment', 'unit', 'totalShipments', 'releasedShipments', 'incoterm',
+          'destinationPort', 'nextShipmentDate', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.contractCode is string && data.contractCode.size() >= 2 && data.contractCode.size() <= 60
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 140
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 200
+        && isValidCategory(data.category)
+        && data.lockedUnitPriceUsd is number && data.lockedUnitPriceUsd > 0 && data.lockedUnitPriceUsd <= 1000000
+        && data.spotPriceUsd is number && data.spotPriceUsd > 0 && data.spotPriceUsd <= 1000000
+        && data.qtyPerShipment is number && data.qtyPerShipment >= 1 && data.qtyPerShipment <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.totalShipments in [6, 12]
+        && data.releasedShipments is number && data.releasedShipments >= 0 && data.releasedShipments <= data.totalShipments
+        && data.incoterm in ['EXW', 'FOB', 'CIF', 'DDP']
+        && data.destinationPort is string && data.destinationPort.size() >= 2 && data.destinationPort.size() <= 120
+        && data.nextShipmentDate is string && data.nextShipmentDate.size() >= 4 && data.nextShipmentDate.size() <= 40
+        && data.status in ['active', 'paused', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComplianceCert(data) {
+      return data.keys().hasAll([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'standardName',
+          'certNumber', 'issuer', 'scope', 'issueDate', 'expiryDate',
+          'verifiedByAdmin', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'supplierId', 'supplierOwnerUid', 'supplierName', 'standardName',
+          'certNumber', 'issuer', 'scope', 'issueDate', 'expiryDate',
+          'verifiedByAdmin', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && data.standardName is string && data.standardName.size() >= 2 && data.standardName.size() <= 80
+        && data.certNumber is string && data.certNumber.size() >= 2 && data.certNumber.size() <= 80
+        && data.issuer is string && data.issuer.size() >= 2 && data.issuer.size() <= 120
+        && data.scope is string && data.scope.size() >= 2 && data.scope.size() <= 240
+        && data.issueDate is string && data.issueDate.size() >= 4 && data.issueDate.size() <= 40
+        && data.expiryDate is string && data.expiryDate.size() >= 4 && data.expiryDate.size() <= 40
+        && data.verifiedByAdmin is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 1. /users/{userId} — PII Isolated Account Profiles
     // =========================================================================
@@ -843,7 +916,10 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'companyName', 'province', 'industrialZone', 'mainCategory', 'exportPorts',
               'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished', 'employeeRange',
-              'annualExportUsd', 'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline', 'updatedAt'
+              'annualExportUsd', 'description', 'coverImage', 'themePreset', 'layoutStyle',
+              'tagline', 'announcementBar', 'heroCtaText', 'membershipPlan',
+              'membershipDurationMonths', 'membershipExpiresAt', 'showcaseProductIds',
+              'showcaseStyle', 'visibleSections', 'updatedAt'
             ])
           )
           || (
@@ -1887,6 +1963,93 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(factoringId) && (
         (existing().supplierOwnerUid == request.auth.uid && existing().status == 'pending')
         || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 19. /blanket_orders/{contractId} — Recurring Blanket PO Contracts
+    // =========================================================================
+    match /blanket_orders/{contractId} {
+      allow get: if isSignedIn() && isValidId(contractId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(contractId)
+        && isValidBlanketContract(incoming())
+        && incoming().id == contractId
+        && (incoming().buyerUid == request.auth.uid || isAdmin())
+        && incoming().releasedShipments == 0
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(contractId)
+        && isValidBlanketContract(incoming())
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          existing().buyerUid == request.auth.uid
+          || existing().supplierOwnerUid == request.auth.uid
+          || isAdmin()
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'releasedShipments', 'nextShipmentDate', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(contractId) && (
+        (existing().buyerUid == request.auth.uid && existing().releasedShipments == 0)
+        || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 20. /compliance_certs/{certId} — Factory Compliance & Expiry Vault
+    // =========================================================================
+    match /compliance_certs/{certId} {
+      allow get: if isValidId(certId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(certId)
+        && isValidComplianceCert(incoming())
+        && incoming().id == certId
+        && (incoming().supplierOwnerUid == request.auth.uid || isAdmin())
+        && (incoming().verifiedByAdmin == false || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(certId)
+        && isValidComplianceCert(incoming())
+        && incoming().id == existing().id
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().supplierOwnerUid == request.auth.uid
+            && incoming().verifiedByAdmin == existing().verifiedByAdmin
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'certNumber', 'issuer', 'scope', 'issueDate', 'expiryDate', 'updatedAt'
+            ])
+          )
+          || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(certId) && (
+        existing().supplierOwnerUid == request.auth.uid || isAdmin()
       );
     }
   }

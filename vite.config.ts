@@ -78,11 +78,11 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/[abc]\.basemaps\.cartocdn\.com\/.*/i,
+              urlPattern: /^https:\/\/([a-d]\.basemaps\.cartocdn\.com|tile\.openstreetmap\.org|(server|services)\.arcgisonline\.com)\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'carto-tiles-cache',
-                expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                cacheName: 'free-map-tiles-cache',
+                expiration: { maxEntries: 220, maxAgeSeconds: 60 * 60 * 24 * 14 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

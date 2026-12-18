@@ -18,9 +18,17 @@
     --tone-azure-soft: #F0F9FF;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--tone-canvas);
+    background-image:
+      radial-gradient(1200px 520px at 8% -6%, rgba(29, 78, 216, 0.055), transparent 62%),
+      radial-gradient(900px 480px at 94% 4%, rgba(2, 132, 199, 0.055), transparent 60%);
+    background-attachment: fixed;
     color: var(--tone-ink);
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -28,6 +36,22 @@
 
   h1, h2, h3, h4 {
     text-wrap: balance;
+  }
+
+  /* Subtle Maritime Scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #F1F5F9;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #CBD5E1;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94A3B8;
   }
 }
 
@@ -40,6 +64,103 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* =========================================================================
+   Superior Web Motion, Luminous Color Sheen & Shimmer Lazy Loading Effects
+   ========================================================================= */
+@keyframes vs-shimmer {
+  0% {
+    background-position: -220% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@keyframes vs-view-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vs-azure-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(29, 78, 216, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(56, 189, 248, 0);
+  }
+}
+
+.vs-shimmer {
+  background: linear-gradient(
+    105deg,
+    #F1F5F9 20%,
+    #E0F2FE 48%,
+    #F8FAFC 76%
+  );
+  background-size: 240% 100%;
+  animation: vs-shimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.vs-view-enter {
+  animation: vs-view-fade-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tactile Bright Luxury Card Hover with Luminous Sapphire Edge Sheen */
+.vs-card-luxury {
+  position: relative;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.26s ease;
+}
+
+.vs-card-luxury:hover {
+  transform: translateY(-3px);
+  border-color: #93C5FD;
+  box-shadow:
+    0 12px 28px -8px rgba(15, 41, 74, 0.11),
+    0 4px 12px -4px rgba(29, 78, 216, 0.08);
+}
+
+/* Executive Hero Glass Sheen */
+.vs-hero-surface {
+  background:
+    radial-gradient(640px 260px at 0% 0%, rgba(56, 189, 248, 0.11), transparent 60%),
+    radial-gradient(520px 260px at 100% 100%, rgba(29, 78, 216, 0.08), transparent 65%),
+    linear-gradient(135deg, #FFFFFF 0%, #F8FBFF 52%, #EEF5FF 100%);
+}
+
+/* Primary Royal Cobalt Button Sheen */
+.vs-btn-royal {
+  background-image: linear-gradient(135deg, #1D4ED8 0%, #2563EB 55%, #0284C7 100%);
+  background-size: 160% 100%;
+  transition:
+    background-position 0.3s ease,
+    transform 0.2s ease,
+    box-shadow 0.25s ease;
+}
+
+.vs-btn-royal:hover {
+  background-position: 100% 0;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -6px rgba(29, 78, 216, 0.42);
+}
+
+.vs-btn-royal:active {
+  transform: translateY(0);
+}
+
+/* Subtle live dot pulse */
+.vs-live-ring {
+  animation: vs-azure-pulse 2.4s ease-in-out infinite;
+}
+
 @media print {
   header,
   nav,
@@ -49,6 +170,7 @@
   }
   body {
     background-color: #FFFFFF !important;
+    background-image: none !important;
     color: #0F172A !important;
   }
 }

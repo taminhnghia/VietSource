@@ -77,6 +77,27 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export type StorefrontThemePreset =
+  | 'royal_sapphire'
+  | 'azure_maritime'
+  | 'pearl_minimal'
+  | 'navy_export'
+  | 'terracotta_craft'
+  | 'forest_eco'
+  | 'graphite_cnc'
+  | 'crimson_heritage';
+
+export type StorefrontLayoutStyle =
+  | 'industrial'
+  | 'showcase'
+  | 'minimal'
+  | 'oem_factory'
+  | 'export_catalog'
+  | 'heritage_brand';
+
+export type StorefrontMembershipPlan = 'starter' | 'verified_pro' | 'gold_global';
+export type ShowcaseDisplayStyle = 'featured_grid' | 'editorial_split' | 'wholesale_table';
+
 export interface SupplierStorefront {
   id: string;
   ownerUid: string;
@@ -96,9 +117,17 @@ export interface SupplierStorefront {
   tier: SupplierTier;
   description: string;
   coverImage: string;
-  themePreset?: 'navy_export' | 'terracotta_craft' | 'forest_eco' | 'graphite_cnc' | 'crimson_heritage';
-  layoutStyle?: 'industrial' | 'showcase' | 'minimal';
+  themePreset?: StorefrontThemePreset;
+  layoutStyle?: StorefrontLayoutStyle;
   tagline?: string;
+  announcementBar?: string;
+  heroCtaText?: string;
+  membershipPlan?: StorefrontMembershipPlan;
+  membershipDurationMonths?: number;
+  membershipExpiresAt?: string;
+  showcaseProductIds?: string[];
+  showcaseStyle?: ShowcaseDisplayStyle;
+  visibleSections?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
   isDemo?: boolean;
@@ -542,9 +571,52 @@ export interface InvoiceFactoringRequest {
   isDemo?: boolean;
 }
 
+export interface BlanketContract {
+  id: string;
+  contractCode: string;
+  buyerUid: string;
+  buyerName: string;
+  supplierId: string;
+  supplierOwnerUid: string;
+  supplierName: string;
+  productTitle: string;
+  category: ProductCategory;
+  lockedUnitPriceUsd: number;
+  spotPriceUsd: number;
+  qtyPerShipment: number;
+  unit: string;
+  totalShipments: 6 | 12;
+  releasedShipments: number;
+  incoterm: Incoterm;
+  destinationPort: string;
+  nextShipmentDate: string;
+  status: 'active' | 'paused' | 'completed';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  isDemo?: boolean;
+}
+
+export interface FactoryComplianceCert {
+  id: string;
+  supplierId: string;
+  supplierOwnerUid: string;
+  supplierName: string;
+  standardName: string;
+  certNumber: string;
+  issuer: string;
+  scope: string;
+  issueDate: string;
+  expiryDate: string;
+  verifiedByAdmin: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  isDemo?: boolean;
+}
+
 export type ActivePage =
   | 'b2b'
   | 'retail'
   | 'suppliers'
   | 'rfq'
-  | 'workspace';
+  | 'workspace'
+  | 'wiki';

@@ -1,9 +1,14 @@
 import {
   ArrowUpRight,
   Banknote,
+  Box,
   Check,
   Container,
+  Eye,
+  FileSignature,
+  PackageCheck,
   Palette,
+  Plane,
   QrCode,
   Radar,
   Scale,
@@ -30,6 +35,8 @@ interface B2BMarketplaceViewProps {
   compareIds: string[];
   onToggleCompare: (product: ProductListing) => void;
   onSelectProduct: (product: ProductListing) => void;
+  onQuickView?: (product: ProductListing) => void;
+  onAddToSampleBasket?: (product: ProductListing) => void;
   onOpenRfq: () => void;
   onOpenWorkspace: () => void;
   onViewSupplier: (supplierId: string) => void;
@@ -39,6 +46,10 @@ interface B2BMarketplaceViewProps {
   onOpenOemStudio?: () => void;
   onOpenHsRadar?: () => void;
   onOpenFactoring?: () => void;
+  onOpenContainer3d?: () => void;
+  onOpenCompliance?: () => void;
+  onOpenBlanketPo?: () => void;
+  onOpenFreight?: () => void;
 }
 
 const CATEGORIES: ProductCategory[] = [
@@ -63,6 +74,8 @@ export function B2BMarketplaceView({
   compareIds,
   onToggleCompare,
   onSelectProduct,
+  onQuickView,
+  onAddToSampleBasket,
   onOpenRfq,
   onOpenWorkspace,
   onViewSupplier,
@@ -72,6 +85,10 @@ export function B2BMarketplaceView({
   onOpenOemStudio,
   onOpenHsRadar,
   onOpenFactoring,
+  onOpenContainer3d,
+  onOpenCompliance,
+  onOpenBlanketPo,
+  onOpenFreight,
 }: B2BMarketplaceViewProps) {
   const isVi = lang === 'vi';
 
@@ -99,7 +116,7 @@ export function B2BMarketplaceView({
     <div className="space-y-8 sm:space-y-12">
       {/* Section 1: Bright Editorial Hero Split + Full-Width Proof Strip */}
       <section className="space-y-4 sm:space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch bg-gradient-to-br from-white via-[#F9FBFF] to-[#EEF5FF] border border-[#DCE7F7] rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(15,41,74,0.05)]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch vs-hero-surface border border-[#DCE7F7] rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(15,41,74,0.06)]">
           <div className="lg:col-span-6 p-5 sm:p-10 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="space-y-3 sm:space-y-4">
               <p className="text-[11px] sm:text-xs font-semibold text-[#1D4ED8] tracking-wide">
@@ -119,14 +136,14 @@ export function B2BMarketplaceView({
               <button
                 type="button"
                 onClick={onOpenRfq}
-                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shadow-xs"
+                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white vs-btn-royal rounded-xl whitespace-nowrap shadow-xs"
               >
                 {t.heroCtaPrimary}
               </button>
               <button
                 type="button"
                 onClick={onOpenWorkspace}
-                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap"
+                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 hover:border-[#93C5FD] transition-all whitespace-nowrap"
               >
                 {t.heroCtaSecondary}
               </button>
@@ -135,6 +152,7 @@ export function B2BMarketplaceView({
 
           <div className="lg:col-span-6 relative h-48 sm:h-64 lg:h-auto lg:min-h-[380px] bg-[#E8F1FC]">
             <SafeImage
+              priority
               src={HERO_IMAGE}
               alt={isVi ? 'Cảng container xuất khẩu quốc tế Việt Nam' : 'Vietnamese international export container port at golden hour'}
               className="w-full h-full object-cover lg:absolute lg:inset-0"
@@ -192,7 +210,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenLcl}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
@@ -212,7 +230,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenPassport}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
@@ -232,7 +250,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenBonded}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5">
@@ -252,7 +270,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenOemStudio}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
@@ -272,7 +290,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenHsRadar}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
@@ -292,7 +310,7 @@ export function B2BMarketplaceView({
           <button
             type="button"
             onClick={onOpenFactoring}
-            className="text-left bg-white border border-slate-200 hover:border-[#93C5FD] rounded-2xl p-4 flex items-start justify-between gap-3 transition-all shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 flex items-start justify-between gap-3 vs-card-luxury shadow-[0_2px_10px_rgba(15,41,74,0.03)] group"
           >
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5">
@@ -307,6 +325,77 @@ export function B2BMarketplaceView({
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D4ED8] shrink-0 mt-1" />
+          </button>
+        </div>
+
+        {/* 4-Column Enterprise Trade Operations Quick Bar */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={onOpenContainer3d}
+            className="text-left bg-[#F8FBFF] hover:bg-white border border-[#DCE7F7] hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Box className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="truncate">{isVi ? 'Xếp Container 3D & Pallet' : '3D Container Optimizer'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'Tính 20DC · 40DC · 40HC theo thùng' : 'Auto-fit cartons for 20/40/40HC'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBlanketPo}
+            className="text-left bg-[#F8FBFF] hover:bg-white border border-[#DCE7F7] hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <FileSignature className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="truncate">{isVi ? 'Hợp đồng Khung 6–12 Tháng' : 'Blanket PO Contracts'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'Khóa giá FOB & giao định kỳ từng đợt' : 'Lock FOB rate & release monthly lots'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCompliance}
+            className="text-left bg-[#F8FBFF] hover:bg-white border border-[#DCE7F7] hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                <span className="truncate">{isVi ? 'Kho Chứng chỉ & Cảnh báo Hạn' : 'Compliance Cert Vault'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'ISO · FSC · BRCGS · OEKO-TEX · FDA' : 'Track ISO, FSC, BRCGS & renewals'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenFreight}
+            className="text-left bg-[#F8FBFF] hover:bg-white border border-[#DCE7F7] hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Plane className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                <span className="truncate">{isVi ? 'Cước Biển/Sắt/Bay & BH 110%' : 'Multimodal Freight & CIF'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'So sánh 4 phương thức & phí bảo hiểm' : 'Sea · Rail · Sea-Air · Air + 110% CIF'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
           </button>
         </div>
       </section>
@@ -378,30 +467,47 @@ export function B2BMarketplaceView({
               return (
                 <article
                   key={product.id}
-                  className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                  className="group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col vs-card-luxury"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectProduct(product)}
-                    className="aspect-[16/10] sm:aspect-[4/3] w-full bg-slate-100 overflow-hidden text-left block"
-                  >
-                    <SafeImage
-                      src={product.imageUrl}
-                      alt={product.title}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  </button>
+                  <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-slate-100 overflow-hidden relative">
+                    <button
+                      type="button"
+                      onClick={() => onSelectProduct(product)}
+                      className="w-full h-full text-left block"
+                    >
+                      <SafeImage
+                        src={product.imageUrl}
+                        alt={product.title}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                      />
+                    </button>
+                    {onQuickView && (
+                      <button
+                        type="button"
+                        onClick={() => onQuickView(product)}
+                        className="absolute bottom-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-white/95 hover:bg-[#1D4ED8] text-[#0F294A] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 shadow-md border border-slate-200/80 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {isVi ? 'Xem nhanh' : 'Quick View'}
+                      </button>
+                    )}
+                    {product.sampleAvailable && (
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0F294A]/85 text-white text-[10px] font-semibold backdrop-blur-xs">
+                        {isVi ? 'Hoàn 100% phí mẫu' : 'Sample Credit'}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3 sm:gap-4">
                     <div className="space-y-1.5">
                       <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                         {CATEGORY_LABELS[lang][product.category]} · {product.supplierProvince}
                       </p>
-                      <h3 className="text-sm sm:text-base font-semibold text-slate-900 leading-snug line-clamp-2">
+                      <h3 className="text-sm sm:text-base font-semibold text-[#0F294A] leading-snug line-clamp-2">
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
-                          className="text-left hover:text-[#C2410C] transition-colors"
+                          className="text-left hover:text-[#1D4ED8] transition-colors"
                         >
                           {product.title}
                         </button>
@@ -416,14 +522,14 @@ export function B2BMarketplaceView({
                       <div className="flex items-baseline justify-between gap-2">
                         <div>
                           <div className="text-[10px] sm:text-[11px] text-slate-500">{t.fobLabel}</div>
-                          <div className="text-sm sm:text-base font-bold font-mono-num text-slate-900">
+                          <div className="text-sm sm:text-base font-bold font-mono-num text-[#1D4ED8]">
                             {formatMoney(product.fobPriceMinUsd, currency)} –{' '}
                             {formatMoney(product.fobPriceMaxUsd, currency)}
                           </div>
                         </div>
                         <div className="text-right">
                           <div className="text-[10px] sm:text-[11px] text-slate-500">{t.moqLabel}</div>
-                          <div className="text-xs font-semibold font-mono-num text-slate-700">
+                          <div className="text-xs font-semibold font-mono-num text-[#0F294A]">
                             {product.moq} {product.unit}
                           </div>
                         </div>
@@ -433,7 +539,7 @@ export function B2BMarketplaceView({
                         <button
                           type="button"
                           onClick={() => onViewSupplier(product.supplierId)}
-                          className="font-medium text-slate-700 hover:text-[#C2410C] truncate max-w-[68%] text-left"
+                          className="font-medium text-slate-700 hover:text-[#1D4ED8] truncate max-w-[68%] text-left"
                         >
                           {product.supplierName}
                         </button>
@@ -442,21 +548,32 @@ export function B2BMarketplaceView({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-0.5">
+                      <div className="flex items-center gap-1.5 pt-0.5">
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-[#C2410C] transition-colors whitespace-nowrap"
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-lg transition-colors whitespace-nowrap"
                         >
                           {t.viewDetails}
                           <ArrowUpRight className="w-3.5 h-3.5" />
                         </button>
+                        {onAddToSampleBasket && product.sampleAvailable && (
+                          <button
+                            type="button"
+                            onClick={() => onAddToSampleBasket(product)}
+                            title={isVi ? 'Đặt hàng mẫu 1 chạm (Hoàn tiền khi chốt đơn sỉ)' : '1-Click Sample Order'}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <PackageCheck className="w-3.5 h-3.5" />
+                            <span className="hidden xl:inline">{isVi ? 'Mẫu' : 'Sample'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onToggleCompare(product)}
-                          className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                             isCompared
-                              ? 'bg-orange-50 border-[#C2410C] text-[#C2410C]'
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                           }`}
                         >

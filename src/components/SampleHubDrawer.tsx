@@ -132,7 +132,7 @@ export function SampleHubDrawer({
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm sm:text-base font-bold text-slate-900 inline-flex items-center gap-2">
-              <PackageCheck className="w-4 h-4 text-[#C2410C]" />
+              <PackageCheck className="w-4 h-4 text-[#1D4ED8]" />
               {isVi
                 ? `Khay hàng mẫu đa nhà máy (${items.length})`
                 : `Multi-Factory Sample Hub (${items.length})`}
@@ -291,7 +291,7 @@ export function SampleHubDrawer({
               </div>
               <div className="flex justify-between text-sm font-bold text-slate-900 pt-1.5 border-t border-slate-200">
                 <span>{isVi ? 'Tổng thanh toán khay mẫu' : 'Consolidated Sample Total'}</span>
-                <span className="font-mono-num text-[#C2410C]">{formatMoney(grandTotalUsd, currency)}</span>
+                <span className="font-mono-num text-[#1D4ED8]">{formatMoney(grandTotalUsd, currency)}</span>
               </div>
             </div>
 
@@ -301,7 +301,7 @@ export function SampleHubDrawer({
               type="button"
               disabled={submitting}
               onClick={handleCheckoutAll}
-              className="w-full py-3 px-4 text-xs sm:text-sm font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50 transition-colors"
+              className="w-full py-3 px-4 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50 transition-colors"
             >
               {submitting
                 ? isVi

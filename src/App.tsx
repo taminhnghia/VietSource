@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Globe, PackageCheck, ShoppingBag } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { BookOpen, Command, Globe, PackageCheck, ShoppingBag } from 'lucide-react';
 import {
   ActivePage,
   CurrencyCode,
@@ -30,18 +30,40 @@ import {
 } from './services/tradeService';
 import { Header } from './components/Header';
 import { B2BMarketplaceView } from './components/B2BMarketplaceView';
-import { RetailMallView } from './components/RetailMallView';
-import { SuppliersDirectoryView } from './components/SuppliersDirectoryView';
-import { RfqMarketplaceView } from './components/RfqMarketplaceView';
-import { WorkspaceConsole } from './components/WorkspaceConsole';
-import { ProductDetailModal } from './components/ProductDetailModal';
 import { CompareDrawer } from './components/CompareDrawer';
 import { RetailCartDrawer } from './components/RetailCartDrawer';
 import { SampleHubDrawer } from './components/SampleHubDrawer';
 import { GlobalSearchBar } from './components/GlobalSearchBar';
 import { MatchNotificationBell } from './components/MatchNotificationBell';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { BrandKitModal } from './components/BrandKitModal';
+import { PageSkeleton } from './components/PageSkeleton';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { QuickViewModal } from './components/QuickViewModal';
+import { ProformaInvoiceModal } from './components/ProformaInvoiceModal';
+import type { WikiActionTarget } from './components/WikiGuideView';
+
+// True Route & Modal Code-Splitting (Lazy Loading) for Instant First Paint
+const RetailMallView = lazy(() =>
+  import('./components/RetailMallView').then((m) => ({ default: m.RetailMallView })),
+);
+const SuppliersDirectoryView = lazy(() =>
+  import('./components/SuppliersDirectoryView').then((m) => ({ default: m.SuppliersDirectoryView })),
+);
+const RfqMarketplaceView = lazy(() =>
+  import('./components/RfqMarketplaceView').then((m) => ({ default: m.RfqMarketplaceView })),
+);
+const WorkspaceConsole = lazy(() =>
+  import('./components/WorkspaceConsole').then((m) => ({ default: m.WorkspaceConsole })),
+);
+const WikiGuideView = lazy(() =>
+  import('./components/WikiGuideView').then((m) => ({ default: m.WikiGuideView })),
+);
+const ProductDetailModal = lazy(() =>
+  import('./components/ProductDetailModal').then((m) => ({ default: m.ProductDetailModal })),
+);
+const BrandKitModal = lazy(() =>
+  import('./components/BrandKitModal').then((m) => ({ default: m.BrandKitModal })),
+);
 
 const LANGUAGES: { code: LangCode; label: string }[] = [
   { code: 'vi', label: 'Tiếng Việt' },
@@ -80,9 +102,9 @@ export default function App() {
   // Selected Product PDP / Supplier Storefront / Comparison / Retail Bag
   const [selectedProduct, setSelectedProduct] = useState<ProductListing | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
-  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'oem_studio' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
+  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
   const [retailSubTab, setRetailSubTab] = useState<'direct' | 'group_buy' | 'dropship' | 'bonded'>('direct');
-  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'factoring'>('rfq');
+  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
   const [focusRfqId, setFocusRfqId] = useState<string | null>(null);
   const [compareItems, setCompareItems] = useState<ProductListing[]>([]);
   const [retailCart, setRetailCart] = useState<RetailCartItem[]>([]);
@@ -90,6 +112,13 @@ export default function App() {
   const [sampleBasket, setSampleBasket] = useState<SampleBasketItem[]>([]);
   const [sampleHubOpen, setSampleHubOpen] = useState(false);
   const [brandKitOpen, setBrandKitOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [quickViewProduct, setQuickViewProduct] = useState<ProductListing | null>(null);
+  const [proformaTarget, setProformaTarget] = useState<{
+    supplier: SupplierStorefront;
+    product?: ProductListing | null;
+    initialTab?: 'pi' | 'catalog';
+  } | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
   // Authenticated Workspace State
@@ -165,6 +194,18 @@ export default function App() {
     loadPublic();
   }, [loadPublic]);
 
+  // Global Ctrl+K / Cmd+K Spotlight Command Palette shortcut
+  useEffect(() => {
+    const onGlobalShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalShortcut, true);
+    return () => window.removeEventListener('keydown', onGlobalShortcut, true);
+  }, []);
+
   useEffect(() => {
     if (authReady && user) {
       loadWorkspace();
@@ -197,7 +238,7 @@ export default function App() {
       if (prev.some((p) => p.id === product.id)) {
         return prev.filter((p) => p.id !== product.id);
       }
-      if (prev.length >= 3) {
+      if (prev.length >= 4) {
         return [...prev.slice(1), product];
       }
       return [...prev, product];
@@ -255,10 +296,67 @@ export default function App() {
     setActivePage('workspace');
   };
 
+  const handleJumpFromWiki = (target: WikiActionTarget) => {
+    if (target === 'b2b') {
+      setActivePage('b2b');
+    } else if (target === 'retail') {
+      setRetailSubTab('direct');
+      setActivePage('retail');
+    } else if (target === 'bonded') {
+      setRetailSubTab('bonded');
+      setActivePage('retail');
+    } else if (target === 'suppliers') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('directory');
+      setActivePage('suppliers');
+    } else if (target === 'oem_studio') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('oem_studio');
+      setActivePage('suppliers');
+    } else if (target === 'container_3d') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('container_3d');
+      setActivePage('suppliers');
+    } else if (target === 'compliance') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('compliance');
+      setActivePage('suppliers');
+    } else if (target === 'lcl') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('lcl');
+      setActivePage('suppliers');
+    } else if (target === 'passport') {
+      setSelectedSupplierId(null);
+      setSuppliersSubTab('passport');
+      setActivePage('suppliers');
+    } else if (target === 'rfq') {
+      setRfqSubView('rfq');
+      setActivePage('rfq');
+    } else if (target === 'auction') {
+      setRfqSubView('auction');
+      setActivePage('rfq');
+    } else if (target === 'hs_radar') {
+      setRfqSubView('hs_radar');
+      setActivePage('rfq');
+    } else if (target === 'factoring') {
+      setRfqSubView('factoring');
+      setActivePage('rfq');
+    } else if (target === 'blanket_po') {
+      setRfqSubView('blanket_po');
+      setActivePage('rfq');
+    } else if (target === 'multimodal') {
+      setRfqSubView('multimodal');
+      setActivePage('rfq');
+    } else if (target === 'workspace') {
+      setActivePage('workspace');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const totalBagCount = retailCart.reduce((s, i) => s + i.quantity, 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F294A]">
+    <div className="min-h-screen flex flex-col text-[#0F294A]">
       <Header activePage={activePage} onNavigate={setActivePage} lang={lang} t={t} />
 
       {/* Compact Utility & Global Search Bar */}
@@ -320,6 +418,24 @@ export default function App() {
 
               <span aria-hidden="true" className="text-slate-300">/</span>
 
+              {/* Instant 1-Tap Popular Currencies (VND · USD · EUR) + Full Dropdown */}
+              <div className="hidden lg:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg text-[11px]">
+                {(['VND', 'USD', 'EUR'] as CurrencyCode[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setCurrency(code)}
+                    className={`px-1.5 py-0.5 rounded font-mono-num font-semibold transition-colors ${
+                      currency === code
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'text-slate-600 hover:text-[#0F294A]'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+
               <select
                 aria-label={isVi ? 'Tiền tệ' : 'Currency'}
                 value={currency}
@@ -335,6 +451,19 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#0F294A] bg-[#F8FBFF] border border-[#DCE7F7] rounded-lg hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+                title={isVi ? 'Mở Bảng Lệnh Nhanh (Ctrl + K)' : 'Open Quick Command Palette (Ctrl + K)'}
+              >
+                <Command className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span className="hidden sm:inline">{isVi ? 'Lệnh nhanh' : 'Quick Cmd'}</span>
+                <kbd className="text-[10px] font-mono-num text-[#1D4ED8] bg-white px-1 rounded border border-[#BFDBFE]">
+                  ⌘K
+                </kbd>
+              </button>
+
               <PWAInstallButton lang={lang} />
 
               <MatchNotificationBell
@@ -345,6 +474,22 @@ export default function App() {
                   setActivePage('rfq');
                 }}
               />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePage('wiki');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                  activePage === 'wiki'
+                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                    : 'text-[#0F294A] bg-white border-slate-200 hover:border-[#93C5FD] hover:text-[#1D4ED8]'
+                }`}
+              >
+                <BookOpen className={`w-3.5 h-3.5 ${activePage === 'wiki' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
+                <span>{isVi ? 'Wiki Hướng dẫn' : 'User Wiki'}</span>
+              </button>
 
               <button
                 type="button"
@@ -385,159 +530,196 @@ export default function App() {
         </div>
       )}
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-24 md:pb-20">
-        {activePage === 'b2b' && (
-          <B2BMarketplaceView
-            products={products}
-            lang={lang}
-            currency={currency}
-            t={t}
-            searchQuery={searchQuery}
-            selectedCategory={selectedCategory}
-            onCategoryChange={setSelectedCategory}
-            oemOnly={oemOnly}
-            onToggleOem={() => setOemOnly((v) => !v)}
-            compareIds={compareItems.map((c) => c.id)}
-            onToggleCompare={handleToggleCompare}
-            onSelectProduct={(p) => setSelectedProduct(p)}
-            onOpenRfq={() => setActivePage('rfq')}
-            onOpenWorkspace={() => setActivePage('workspace')}
-            onViewSupplier={(supplierId) => {
-              setSelectedSupplierId(supplierId);
-              setActivePage('suppliers');
-            }}
-            onOpenLcl={() => {
-              setSelectedSupplierId(null);
-              setSuppliersSubTab('lcl');
-              setActivePage('suppliers');
-            }}
-            onOpenPassport={() => {
-              setSelectedSupplierId(null);
-              setSuppliersSubTab('passport');
-              setActivePage('suppliers');
-            }}
-            onOpenBonded={() => {
-              setRetailSubTab('bonded');
-              setActivePage('retail');
-            }}
-            onOpenOemStudio={() => {
-              setSelectedSupplierId(null);
-              setSuppliersSubTab('oem_studio');
-              setActivePage('suppliers');
-            }}
-            onOpenHsRadar={() => {
-              setRfqSubView('hs_radar');
-              setActivePage('rfq');
-            }}
-            onOpenFactoring={() => {
-              setRfqSubView('factoring');
-              setActivePage('rfq');
-            }}
-          />
-        )}
+      <main
+        key={activePage}
+        className="flex-1 max-w-[1360px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-24 md:pb-20 vs-view-enter"
+      >
+        <Suspense fallback={<PageSkeleton />}>
+          {activePage === 'b2b' && (
+            <B2BMarketplaceView
+              products={products}
+              lang={lang}
+              currency={currency}
+              t={t}
+              searchQuery={searchQuery}
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              oemOnly={oemOnly}
+              onToggleOem={() => setOemOnly((v) => !v)}
+              compareIds={compareItems.map((c) => c.id)}
+              onToggleCompare={handleToggleCompare}
+              onSelectProduct={(p) => setSelectedProduct(p)}
+              onQuickView={(p) => setQuickViewProduct(p)}
+              onAddToSampleBasket={handleAddToSampleBasket}
+              onOpenRfq={() => setActivePage('rfq')}
+              onOpenWorkspace={() => setActivePage('workspace')}
+              onViewSupplier={(supplierId) => {
+                setSelectedSupplierId(supplierId);
+                setActivePage('suppliers');
+              }}
+              onOpenLcl={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('lcl');
+                setActivePage('suppliers');
+              }}
+              onOpenPassport={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('passport');
+                setActivePage('suppliers');
+              }}
+              onOpenBonded={() => {
+                setRetailSubTab('bonded');
+                setActivePage('retail');
+              }}
+              onOpenOemStudio={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('oem_studio');
+                setActivePage('suppliers');
+              }}
+              onOpenHsRadar={() => {
+                setRfqSubView('hs_radar');
+                setActivePage('rfq');
+              }}
+              onOpenFactoring={() => {
+                setRfqSubView('factoring');
+                setActivePage('rfq');
+              }}
+              onOpenContainer3d={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('container_3d');
+                setActivePage('suppliers');
+              }}
+              onOpenCompliance={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('compliance');
+                setActivePage('suppliers');
+              }}
+              onOpenBlanketPo={() => {
+                setRfqSubView('blanket_po');
+                setActivePage('rfq');
+              }}
+              onOpenFreight={() => {
+                setRfqSubView('multimodal');
+                setActivePage('rfq');
+              }}
+            />
+          )}
 
-        {activePage === 'retail' && (
-          <RetailMallView
-            products={products}
-            groupBuys={groupBuys}
-            myDropshipListings={myDropshipListings}
-            mySuppliers={mySuppliers}
-            lang={lang}
-            currency={currency}
-            t={t}
-            searchQuery={searchQuery}
-            selectedCategory={selectedCategory}
-            onCategoryChange={setSelectedCategory}
-            onAddToCart={handleAddToRetailCart}
-            onSwitchToWholesale={(p) => setSelectedProduct(p)}
-            onViewSupplier={(supplierId) => {
-              setSuppliersSubTab('directory');
-              setSelectedSupplierId(supplierId);
-              setActivePage('suppliers');
-            }}
-            onOpenCart={() => setCartOpen(true)}
-            onRefreshAll={refreshAll}
-            onOrderCreated={handleOrderCreated}
-            cartCount={totalBagCount}
-            requestedSubTab={retailSubTab}
-          />
-        )}
+          {activePage === 'retail' && (
+            <RetailMallView
+              products={products}
+              groupBuys={groupBuys}
+              myDropshipListings={myDropshipListings}
+              mySuppliers={mySuppliers}
+              lang={lang}
+              currency={currency}
+              t={t}
+              searchQuery={searchQuery}
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              onAddToCart={handleAddToRetailCart}
+              onSwitchToWholesale={(p) => setSelectedProduct(p)}
+              onViewSupplier={(supplierId) => {
+                setSuppliersSubTab('directory');
+                setSelectedSupplierId(supplierId);
+                setActivePage('suppliers');
+              }}
+              onOpenCart={() => setCartOpen(true)}
+              onRefreshAll={refreshAll}
+              onOrderCreated={handleOrderCreated}
+              cartCount={totalBagCount}
+              requestedSubTab={retailSubTab}
+            />
+          )}
 
-        {activePage === 'suppliers' && (
-          <SuppliersDirectoryView
-            suppliers={suppliers}
-            products={products}
-            mySuppliers={mySuppliers}
-            orders={allOrders.length > 0 ? allOrders : myBuyerOrders}
-            inspections={allQc.length > 0 ? allQc : myBuyerQc}
-            myWatchlist={myWatchlist}
-            selectedSupplierId={selectedSupplierId}
-            onSelectSupplier={setSelectedSupplierId}
-            onSelectProduct={(p) => setSelectedProduct(p)}
-            onAddToRetailCart={handleAddToRetailCart}
-            onOpenRfq={() => setActivePage('rfq')}
-            onRefreshAll={refreshAll}
-            lang={lang}
-            currency={currency}
-            t={t}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-            requestedSubTab={suppliersSubTab}
-          />
-        )}
+          {activePage === 'suppliers' && (
+            <SuppliersDirectoryView
+              suppliers={suppliers}
+              products={products}
+              mySuppliers={mySuppliers}
+              orders={allOrders.length > 0 ? allOrders : myBuyerOrders}
+              inspections={allQc.length > 0 ? allQc : myBuyerQc}
+              myWatchlist={myWatchlist}
+              selectedSupplierId={selectedSupplierId}
+              onSelectSupplier={setSelectedSupplierId}
+              onSelectProduct={(p) => setSelectedProduct(p)}
+              onAddToRetailCart={handleAddToRetailCart}
+              onAddToSampleBasket={handleAddToSampleBasket}
+              onOpenProformaInvoice={(supplier, product, initialTab) =>
+                setProformaTarget({ supplier, product, initialTab })
+              }
+              onOpenRfq={() => setActivePage('rfq')}
+              onOpenFreight={() => {
+                setRfqSubView('multimodal');
+                setActivePage('rfq');
+              }}
+              onRefreshAll={refreshAll}
+              lang={lang}
+              currency={currency}
+              t={t}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+              requestedSubTab={suppliersSubTab}
+            />
+          )}
 
-        {activePage === 'rfq' && (
-          <RfqMarketplaceView
-            rfqs={rfqs}
-            suppliers={suppliers}
-            products={products}
-            mySuppliers={mySuppliers}
-            orders={allOrders.length > 0 ? allOrders : [...mySupplierOrders, ...myBuyerOrders]}
-            lang={lang}
-            currency={currency}
-            t={t}
-            searchQuery={searchQuery}
-            focusRfqId={focusRfqId}
-            requestedSubView={rfqSubView}
-            onClearFocusRfq={() => setFocusRfqId(null)}
-            onRefreshCatalog={refreshAll}
-            onOrderCreated={handleOrderCreated}
-          />
-        )}
+          {activePage === 'rfq' && (
+            <RfqMarketplaceView
+              rfqs={rfqs}
+              suppliers={suppliers}
+              products={products}
+              mySuppliers={mySuppliers}
+              orders={allOrders.length > 0 ? allOrders : [...mySupplierOrders, ...myBuyerOrders]}
+              lang={lang}
+              currency={currency}
+              t={t}
+              searchQuery={searchQuery}
+              focusRfqId={focusRfqId}
+              requestedSubView={rfqSubView}
+              onClearFocusRfq={() => setFocusRfqId(null)}
+              onRefreshCatalog={refreshAll}
+              onOrderCreated={handleOrderCreated}
+            />
+          )}
 
-        {activePage === 'workspace' && (
-          <WorkspaceConsole
-            lang={lang}
-            currency={currency}
-            t={t}
-            workspaceLoading={workspaceLoading}
-            myBuyerOrders={myBuyerOrders}
-            mySupplierOrders={mySupplierOrders}
-            allOrders={allOrders}
-            mySuppliers={mySuppliers}
-            allSuppliers={allSuppliers}
-            myProducts={myProducts}
-            allProducts={allProducts}
-            myRfqs={myRfqs}
-            myBuyerInquiries={myBuyerInquiries}
-            mySupplierInquiries={mySupplierInquiries}
-            myBuyerTours={myBuyerTours}
-            mySupplierTours={mySupplierTours}
-            myBuyerQc={myBuyerQc}
-            mySupplierQc={mySupplierQc}
-            allQc={allQc}
-            allUsers={allUsers}
-            myCreditLine={myCreditLine}
-            allCreditLines={allCreditLines}
-            myWatchlist={myWatchlist}
-            onOpenSampleHub={() => setSampleHubOpen(true)}
-            sampleBasketCount={sampleBasket.length}
-            onRefreshAll={refreshAll}
-          />
-        )}
+          {activePage === 'workspace' && (
+            <WorkspaceConsole
+              lang={lang}
+              currency={currency}
+              t={t}
+              workspaceLoading={workspaceLoading}
+              myBuyerOrders={myBuyerOrders}
+              mySupplierOrders={mySupplierOrders}
+              allOrders={allOrders}
+              mySuppliers={mySuppliers}
+              allSuppliers={allSuppliers}
+              myProducts={myProducts}
+              allProducts={allProducts}
+              myRfqs={myRfqs}
+              myBuyerInquiries={myBuyerInquiries}
+              mySupplierInquiries={mySupplierInquiries}
+              myBuyerTours={myBuyerTours}
+              mySupplierTours={mySupplierTours}
+              myBuyerQc={myBuyerQc}
+              mySupplierQc={mySupplierQc}
+              allQc={allQc}
+              allUsers={allUsers}
+              myCreditLine={myCreditLine}
+              allCreditLines={allCreditLines}
+              myWatchlist={myWatchlist}
+              onOpenSampleHub={() => setSampleHubOpen(true)}
+              sampleBasketCount={sampleBasket.length}
+              onRefreshAll={refreshAll}
+            />
+          )}
+
+          {activePage === 'wiki' && (
+            <WikiGuideView lang={lang} onJumpToFeature={handleJumpFromWiki} />
+          )}
+        </Suspense>
       </main>
 
-      <footer className="bg-white border-t border-slate-200 mt-auto pb-16 md:pb-0">
+      <footer className="bg-white/95 backdrop-blur-xs border-t border-slate-200 mt-auto pb-16 md:pb-0">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-600">
           <div className="flex items-center gap-3">
             <img
@@ -571,6 +753,16 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                setActivePage('wiki');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="font-semibold text-[#0284C7] hover:text-[#1D4ED8]"
+            >
+              {isVi ? 'Wiki Hướng dẫn' : 'User Guide Wiki'}
+            </button>
+            <button
+              type="button"
               onClick={() => setBrandKitOpen(true)}
               className="font-semibold text-[#1D4ED8] hover:text-[#1E40AF]"
             >
@@ -580,32 +772,34 @@ export default function App() {
         </div>
       </footer>
 
-      {selectedProduct && (
-        <ProductDetailModal
-          product={selectedProduct}
-          lang={lang}
-          currency={currency}
-          t={t}
-          myBuyerOrders={myBuyerOrders}
-          myCreditLine={myCreditLine}
-          onClose={() => setSelectedProduct(null)}
-          onOpenRetail={() => setActivePage('retail')}
-          onOpenWorkspace={() => {
-            setSelectedProduct(null);
-            setActivePage('workspace');
-          }}
-          onAddToRetailCart={handleAddToRetailCart}
-          onAddToSampleBasket={(p) => {
-            setSelectedProduct(null);
-            handleAddToSampleBasket(p);
-          }}
-          onOrderCreated={handleOrderCreated}
-          onViewSupplier={(supplierId) => {
-            setSelectedSupplierId(supplierId);
-            setActivePage('suppliers');
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {selectedProduct && (
+          <ProductDetailModal
+            product={selectedProduct}
+            lang={lang}
+            currency={currency}
+            t={t}
+            myBuyerOrders={myBuyerOrders}
+            myCreditLine={myCreditLine}
+            onClose={() => setSelectedProduct(null)}
+            onOpenRetail={() => setActivePage('retail')}
+            onOpenWorkspace={() => {
+              setSelectedProduct(null);
+              setActivePage('workspace');
+            }}
+            onAddToRetailCart={handleAddToRetailCart}
+            onAddToSampleBasket={(p) => {
+              setSelectedProduct(null);
+              handleAddToSampleBasket(p);
+            }}
+            onOrderCreated={handleOrderCreated}
+            onViewSupplier={(supplierId) => {
+              setSelectedSupplierId(supplierId);
+              setActivePage('suppliers');
+            }}
+          />
+        )}
+      </Suspense>
 
       <CompareDrawer
         items={compareItems}
@@ -614,6 +808,7 @@ export default function App() {
         onRemove={(id) => setCompareItems((prev) => prev.filter((p) => p.id !== id))}
         onClear={() => setCompareItems([])}
         onSelectProduct={(p) => setSelectedProduct(p)}
+        onAddToSampleBasket={handleAddToSampleBasket}
       />
 
       <RetailCartDrawer
@@ -641,11 +836,70 @@ export default function App() {
         onOrderSuccess={handleOrderCreated}
       />
 
+      <CommandPaletteModal
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        lang={lang}
+        currency={currency}
+        onChangeCurrency={setCurrency}
+        products={products}
+        suppliers={suppliers}
+        onSelectProduct={(p) => setSelectedProduct(p)}
+        onSelectSupplier={(supplierId) => {
+          setSuppliersSubTab('directory');
+          setSelectedSupplierId(supplierId);
+          setActivePage('suppliers');
+        }}
+        onJumpTarget={(target) => {
+          if (target === 'wiki') {
+            setActivePage('wiki');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            handleJumpFromWiki(target);
+          }
+        }}
+      />
+
+      {quickViewProduct && (
+        <QuickViewModal
+          product={quickViewProduct}
+          lang={lang}
+          currency={currency}
+          onChangeCurrency={setCurrency}
+          onClose={() => setQuickViewProduct(null)}
+          onOpenFullDetail={(p) => setSelectedProduct(p)}
+          onAddToSampleBasket={handleAddToSampleBasket}
+          onViewSupplier={(supplierId) => {
+            setSuppliersSubTab('directory');
+            setSelectedSupplierId(supplierId);
+            setActivePage('suppliers');
+          }}
+          onOpenProformaInvoice={(p) => {
+            const sup = suppliers.find((s) => s.id === p.supplierId) || suppliers[0];
+            if (sup) setProformaTarget({ supplier: sup, product: p, initialTab: 'pi' });
+          }}
+        />
+      )}
+
+      {proformaTarget && (
+        <ProformaInvoiceModal
+          supplier={proformaTarget.supplier}
+          products={products.filter((p) => p.supplierId === proformaTarget.supplier.id)}
+          initialProduct={proformaTarget.product}
+          initialTab={proformaTarget.initialTab || 'pi'}
+          lang={lang}
+          currency={currency}
+          onClose={() => setProformaTarget(null)}
+        />
+      )}
+
       <OfflineIndicator lang={lang} />
 
-      {brandKitOpen && (
-        <BrandKitModal lang={lang} onClose={() => setBrandKitOpen(false)} />
-      )}
+      <Suspense fallback={null}>
+        {brandKitOpen && (
+          <BrandKitModal lang={lang} onClose={() => setBrandKitOpen(false)} />
+        )}
+      </Suspense>
     </div>
   );
 }

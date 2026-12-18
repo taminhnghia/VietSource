@@ -5,13 +5,16 @@ import {
   Bell,
   Bookmark,
   BookmarkCheck,
+  Box,
   Building2,
   Calendar,
   CheckCircle2,
   Container,
   FileCheck2,
+  FileSpreadsheet,
   Globe2,
   MessageSquare,
+  PackageCheck,
   Palette,
   Printer,
   QrCode,
@@ -19,6 +22,7 @@ import {
   Ship,
   ShoppingBag,
   Sparkles,
+  Star,
   Trash2,
   Video,
   X,
@@ -48,14 +52,30 @@ import { VietnamLogisticsMap } from './VietnamLogisticsMap';
 import { TradeExpoHub } from './TradeExpoHub';
 import { VesselSchedulePanel } from './VesselSchedulePanel';
 import { computeFactoryTrustScorecard } from '../data/vesselSchedules';
-import { STOREFRONT_THEMES } from './QuickStorefrontStudio';
+import {
+  MEMBERSHIP_PLANS,
+  STOREFRONT_TEMPLATES,
+  STOREFRONT_THEMES,
+} from './QuickStorefrontStudio';
 import { matchesGlobalQuery } from '../lib/globalSearch';
 import { VietnamCategoryDirectory } from './VietnamCategoryDirectory';
 import { LclConsolidationHub } from './LclConsolidationHub';
 import { DigitalPassportHub } from './DigitalPassportHub';
 import { OemMockupStudio } from './OemMockupStudio';
+import { ContainerLoadOptimizer } from './ContainerLoadOptimizer';
+import { ComplianceVaultHub } from './ComplianceVaultHub';
+import { ExportReadinessCard } from './ExportReadinessCard';
 
-type SuppliersSubTab = 'directory' | 'oem_studio' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist';
+export type SuppliersSubTab =
+  | 'directory'
+  | 'oem_studio'
+  | 'container_3d'
+  | 'compliance'
+  | 'expo'
+  | 'vessels'
+  | 'lcl'
+  | 'passport'
+  | 'watchlist';
 
 interface SuppliersDirectoryViewProps {
   suppliers: SupplierStorefront[];
@@ -68,7 +88,14 @@ interface SuppliersDirectoryViewProps {
   onSelectSupplier: (id: string | null) => void;
   onSelectProduct: (product: ProductListing) => void;
   onAddToRetailCart: (product: ProductListing, qty: number) => void;
+  onAddToSampleBasket?: (product: ProductListing) => void;
+  onOpenProformaInvoice?: (
+    supplier: SupplierStorefront,
+    product?: ProductListing | null,
+    initialTab?: 'pi' | 'catalog',
+  ) => void;
   onOpenRfq?: () => void;
+  onOpenFreight?: () => void;
   onRefreshAll: () => Promise<void>;
   lang: LangCode;
   currency: CurrencyCode;
@@ -91,7 +118,10 @@ export function SuppliersDirectoryView({
   onSelectSupplier,
   onSelectProduct,
   onAddToRetailCart,
+  onAddToSampleBasket,
+  onOpenProformaInvoice,
   onOpenRfq,
+  onOpenFreight,
   onRefreshAll,
   lang,
   currency,
@@ -121,8 +151,9 @@ export function SuppliersDirectoryView({
   // Digital Showroom / Printable Capability Sheet modal
   const [showShowroomModal, setShowShowroomModal] = useState(false);
 
-  // Video Factory Tour modal state
+  // Video / On-Site Factory Tour modal state
   const [showTourModal, setShowTourModal] = useState(false);
+  const [tourFormat, setTourFormat] = useState<'video_live' | 'onsite_visit'>('video_live');
   const [tourDate, setTourDate] = useState('2026-12-22');
   const [tourSlot, setTourSlot] = useState('14:00 giờ VN (07:00 UTC)');
   const [tourFocus, setTourFocus] = useState<TourFocusArea>('production_line');
@@ -275,6 +306,14 @@ export function SuppliersDirectoryView({
     setSending(true);
     setNotice(null);
     try {
+      const formatTag =
+        tourFormat === 'video_live'
+          ? isVi
+            ? '[Gọi Video Trực tuyến Zoom/Meet] '
+            : '[Live Video Call] '
+          : isVi
+            ? '[Ghé thăm Trực tiếp Nhà máy] '
+            : '[On-Site Factory Visit] ';
       await bookFactoryTour({
         buyerName: profile?.displayName || user.displayName || (isVi ? 'Khách mua hàng' : 'Global Buyer'),
         buyerCountry: profile?.country || (isVi ? 'Việt Nam' : 'International'),
@@ -282,15 +321,15 @@ export function SuppliersDirectoryView({
         preferredDate: tourDate,
         preferredSlot: tourSlot,
         focusArea: tourFocus,
-        notes: tourNotes,
+        notes: `${formatTag}${tourNotes}`.trim(),
       });
       setShowTourModal(false);
       setTourNotes('');
       setNotice({
         ok: true,
         text: isVi
-          ? `Đã đặt lịch tham quan trực tuyến dây chuyền ${supplier.companyName} vào ${tourDate} (${tourSlot})!`
-          : `Booked Live Video Factory Tour with ${supplier.companyName} for ${tourDate} (${tourSlot})!`,
+          ? `Đã đặt lịch ${tourFormat === 'video_live' ? 'gọi video trực tuyến' : 'ghé thăm trực tiếp'} nhà máy ${supplier.companyName} vào ${tourDate} (${tourSlot})!`
+          : `Booked ${tourFormat === 'video_live' ? 'Live Video' : 'On-Site'} Factory Tour with ${supplier.companyName} for ${tourDate} (${tourSlot})!`,
       });
       await onRefreshAll();
     } catch (err) {
@@ -307,9 +346,41 @@ export function SuppliersDirectoryView({
     const supProducts = products.filter((p) => p.supplierId === activeSupplier.id);
     const scorecard = computeFactoryTrustScorecard(activeSupplier, orders, inspections);
     const watchItem = findWatchItem(activeSupplier.id);
-    const customTheme = activeSupplier.themePreset
-      ? STOREFRONT_THEMES[activeSupplier.themePreset]
-      : null;
+    const customTheme =
+      STOREFRONT_THEMES[activeSupplier.themePreset || 'royal_sapphire'] ||
+      STOREFRONT_THEMES.royal_sapphire;
+    const activeLayoutMeta =
+      STOREFRONT_TEMPLATES.find((tpl) => tpl.id === (activeSupplier.layoutStyle || 'showcase')) ||
+      STOREFRONT_TEMPLATES[0];
+    const activePlanMeta =
+      MEMBERSHIP_PLANS.find((pl) => pl.id === (activeSupplier.membershipPlan || 'verified_pro')) ||
+      MEMBERSHIP_PLANS[1];
+    const activeSections =
+      activeSupplier.visibleSections && activeSupplier.visibleSections.length > 0
+        ? activeSupplier.visibleSections
+        : [
+            'product_showcase',
+            'trust_scorecard',
+            'logistics_map',
+            'compliance_dossier',
+            'full_catalog',
+            'direct_inquiry',
+          ];
+    const showSec = (id: string) => activeSections.includes(id);
+
+    const pinnedShowcaseProducts =
+      activeSupplier.showcaseProductIds && activeSupplier.showcaseProductIds.length > 0
+        ? activeSupplier.showcaseProductIds
+            .map((pid) => supProducts.find((p) => p.id === pid))
+            .filter((p): p is ProductListing => Boolean(p))
+        : supProducts.slice(0, 3);
+    const effectiveShowcaseStyle =
+      activeSupplier.showcaseStyle ||
+      (activeSupplier.layoutStyle === 'export_catalog'
+        ? 'wholesale_table'
+        : activeSupplier.layoutStyle === 'minimal' || activeSupplier.layoutStyle === 'heritage_brand'
+          ? 'editorial_split'
+          : 'featured_grid');
 
     return (
       <div className="space-y-6 sm:space-y-8">
@@ -320,7 +391,7 @@ export function SuppliersDirectoryView({
               setNotice(null);
               onSelectSupplier(null);
             }}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-[#0F294A]"
           >
             <ArrowLeft className="w-4 h-4" />
             {isVi ? 'Quay lại danh bạ nhà máy Việt Nam' : 'Back to Vietnam Factory Directory'}
@@ -332,11 +403,11 @@ export function SuppliersDirectoryView({
             onClick={() => handleToggleWatchlist(activeSupplier)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
               watchItem
-                ? 'bg-amber-50 border-amber-300 text-amber-900'
-                : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8]'
+                : 'bg-white border-slate-300 text-[#0F294A] hover:bg-slate-50'
             }`}
           >
-            {watchItem ? <BookmarkCheck className="w-3.5 h-3.5 text-[#C2410C]" /> : <Bookmark className="w-3.5 h-3.5" />}
+            {watchItem ? <BookmarkCheck className="w-3.5 h-3.5 text-[#1D4ED8]" /> : <Bookmark className="w-3.5 h-3.5" />}
             {watchItem
               ? isVi
                 ? 'Đã lưu trong sổ tay'
@@ -360,31 +431,47 @@ export function SuppliersDirectoryView({
           </div>
         )}
 
-        {/* Custom Branded Storefront Banner Strip (if decorated in Quick Storefront Studio) */}
-        {customTheme && (
-          <div className={`${customTheme.bgClass} ${customTheme.textClass} rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2`}>
-            <div className="text-xs sm:text-sm font-semibold">
-              {activeSupplier.tagline || activeSupplier.companyName}
-            </div>
-            <span className={`text-xs font-medium ${customTheme.accentClass}`}>
-              {activeSupplier.certifications.slice(0, 3).join(' · ')}
+        {/* Custom Announcement Bar (if configured in Storefront Studio) */}
+        {activeSupplier.announcementBar && (
+          <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-4 py-2.5 text-xs font-semibold text-[#1D4ED8] flex flex-wrap items-center justify-between gap-2">
+            <span>{activeSupplier.announcementBar}</span>
+            <span className="font-mono-num text-[11px] text-[#0284C7]">
+              {isVi
+                ? `${activePlanMeta.nameVi} · ${activeSupplier.membershipDurationMonths || 12} tháng`
+                : `${activePlanMeta.nameEn} · ${activeSupplier.membershipDurationMonths || 12} mos`}
             </span>
           </div>
         )}
 
-        {/* Company Storefront Header */}
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-5 h-52 sm:h-64 lg:h-auto lg:min-h-[260px] bg-slate-100">
+        {/* Custom Branded Storefront Theme Strip */}
+        <div className={`${customTheme.bgClass} ${customTheme.textClass} rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 border border-slate-200/40`}>
+          <div className="text-xs sm:text-sm font-semibold">
+            {activeSupplier.tagline || activeSupplier.companyName}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className={`font-medium ${customTheme.accentClass}`}>
+              {isVi ? activeLayoutMeta.nameVi : activeLayoutMeta.nameEn}
+            </span>
+            <span aria-hidden="true" className="opacity-40">·</span>
+            <span className="opacity-90">
+              {activeSupplier.certifications.slice(0, 3).join(' · ')}
+            </span>
+          </div>
+        </div>
+
+        {/* Company Storefront Header (Adapts to Minimal / Showcase / Industrial Templates) */}
+        <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-[0_4px_20px_rgba(15,41,74,0.04)]">
+          <div className={`${activeSupplier.layoutStyle === 'minimal' ? 'lg:col-span-6' : 'lg:col-span-5'} h-56 sm:h-68 lg:h-auto lg:min-h-[270px] bg-slate-100`}>
             <SafeImage
               src={activeSupplier.coverImage}
               alt={activeSupplier.companyName}
               className="w-full h-full object-cover"
             />
           </div>
-          <div className="lg:col-span-7 p-4 sm:p-8 flex flex-col justify-between gap-5">
+          <div className={`${activeSupplier.layoutStyle === 'minimal' ? 'lg:col-span-6' : 'lg:col-span-7'} p-4 sm:p-8 flex flex-col justify-between gap-5`}>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1">
+                <p className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1">
                   <Award className="w-3.5 h-3.5" />
                   {activeSupplier.tier === 'gold_exporter'
                     ? isVi
@@ -398,11 +485,15 @@ export function SuppliersDirectoryView({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowShowroomModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
+                    onClick={() =>
+                      onOpenProformaInvoice
+                        ? onOpenProformaInvoice(activeSupplier, supProducts[0] || null, 'pi')
+                        : setShowShowroomModal(true)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors whitespace-nowrap"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#C2410C]" />
-                    {isVi ? 'Phòng trưng bày số & Hồ sơ in' : 'Digital Showroom / PDF'}
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                    {isVi ? 'Báo giá PI & Catalog PDF' : 'PI & Catalog PDF'}
                   </button>
                   <button
                     type="button"
@@ -413,32 +504,35 @@ export function SuppliersDirectoryView({
                       }
                       setShowTourModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white vs-btn-royal rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Video className="w-3.5 h-3.5" />
-                    {isVi ? 'Đặt lịch thăm xưởng trực tuyến' : 'Book Live Video Tour'}
+                    {activeSupplier.heroCtaText || (isVi ? 'Đặt lịch thăm xưởng / Gọi Video' : 'Book Video / On-Site Tour')}
                   </button>
                 </div>
               </div>
-              <h1 className="text-xl sm:text-3xl font-bold text-slate-900 leading-tight">
+              <h1 className="text-xl sm:text-3xl font-bold text-[#0F294A] leading-tight">
                 {activeSupplier.companyName}
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeSupplier.description}</p>
               <p className="text-xs text-slate-500">
                 {activeSupplier.industrialZone} · {activeSupplier.certifications.join(' · ')}
+                {activeSupplier.membershipDurationMonths && (
+                  <> · {isVi ? `Thành viên gói ${activeSupplier.membershipDurationMonths} tháng` : `${activeSupplier.membershipDurationMonths}M Member`}</>
+                )}
               </p>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 pt-4 border-t border-slate-200 text-xs">
               <div>
                 <span className="text-slate-500 block">{isVi ? 'Kim ngạch năm' : 'Annual Export'}</span>
-                <span className="font-mono-num font-semibold text-slate-900">
+                <span className="font-mono-num font-semibold text-[#0F294A]">
                   {activeSupplier.annualExportUsd}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500 block">{isVi ? 'Quy mô nhân sự' : 'Workforce'}</span>
-                <span className="font-semibold text-slate-900">{activeSupplier.employeeRange}</span>
+                <span className="font-semibold text-[#0F294A]">{activeSupplier.employeeRange}</span>
               </div>
               <div>
                 <span className="text-slate-500 block">{isVi ? 'Tỷ lệ phản hồi' : 'Response Rate'}</span>
@@ -448,7 +542,7 @@ export function SuppliersDirectoryView({
               </div>
               <div>
                 <span className="text-slate-500 block">{isVi ? 'Cảng xuất chính' : 'Export Ports'}</span>
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-[#0F294A]">
                   {activeSupplier.exportPorts.join(', ')}
                 </span>
               </div>
@@ -456,224 +550,383 @@ export function SuppliersDirectoryView({
           </div>
         </section>
 
-        {/* Multi-Dimensional Factory Trust Scorecard */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-0.5">
-              <div className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" />
-                {isVi ? scorecard.overallGradeVi : scorecard.overallGradeEn}
-              </div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                {isVi ? 'Hồ sơ đánh giá tín nhiệm đa chiều của nhà máy' : 'Multi-Dimensional Factory Trust Scorecard'}
-              </h2>
-            </div>
-            <span className="text-xs text-slate-500 font-mono-num">
-              {isVi ? `${scorecard.yearsExporting} năm kinh nghiệm xuất khẩu` : `${scorecard.yearsExporting} yrs export history`}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-              <span className="text-slate-500 block">{isVi ? 'Giao hàng đúng hẹn' : 'On-Time Delivery'}</span>
-              <div className="text-lg font-bold font-mono-num text-emerald-700">{scorecard.onTimeDeliveryPct}%</div>
-              <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${scorecard.onTimeDeliveryPct}%` }} />
-              </div>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-              <span className="text-slate-500 block">{isVi ? 'Tốc độ phản hồi TB' : 'Avg Response Speed'}</span>
-              <div className="text-lg font-bold font-mono-num text-slate-900">
-                &lt; {scorecard.avgResponseHours} {isVi ? 'giờ' : 'hrs'}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {isVi ? 'Trong giờ làm việc Việt Nam' : 'During Vietnam business hours'}
-              </div>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-              <span className="text-slate-500 block">{isVi ? 'Tỷ lệ khách đặt lại đơn' : 'Buyer Reorder Rate'}</span>
-              <div className="text-lg font-bold font-mono-num text-[#C2410C]">{scorecard.reorderRatePct}%</div>
-              <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-[#C2410C] rounded-full" style={{ width: `${scorecard.reorderRatePct}%` }} />
-              </div>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-              <span className="text-slate-500 block">{isVi ? 'Tỷ lệ đạt kiểm định QC' : 'Pre-Shipment QC Pass'}</span>
-              <div className="text-lg font-bold font-mono-num text-emerald-700">{scorecard.qcPassRatePct}%</div>
-              <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${scorecard.qcPassRatePct}%` }} />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Free OpenStreetMap Industrial Corridor for This Factory */}
-        <VietnamLogisticsMap
-          suppliers={[activeSupplier]}
-          focusedSupplier={activeSupplier}
-          lang={lang}
-          currency={currency}
-        />
-
-        {/* Deep Factory Audit Dossier & Verified Certificate Registry */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                <FileCheck2 className="w-4 h-4" />
-                {isVi ? 'Hồ sơ kiểm định thực địa tại Việt Nam' : 'On-Site Vietnam Factory Audit Dossier'}
-              </div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                {isVi
-                  ? 'Chứng chỉ tuân thủ & Năng lực dây chuyền sản xuất'
-                  : 'Verified Compliance Certificates & Production Capability'}
-              </h2>
-            </div>
-            <span className="text-[11px] sm:text-xs font-mono-num text-slate-500">
-              {isVi
-                ? `Kiểm định gần nhất: Quý 4/2026 · ${activeSupplier.province}`
-                : `Last On-Site Inspection: Q4 2026 · ${activeSupplier.province}`}
-            </span>
-          </div>
-
-          <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-            <table className="w-full text-left text-xs border-collapse min-w-[520px]">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3 font-semibold">{isVi ? 'Tiêu chuẩn chứng nhận' : 'Certification Standard'}</th>
-                  <th className="py-2 px-3 font-semibold">{isVi ? 'Đơn vị kiểm định' : 'Auditing Body'}</th>
-                  <th className="py-2 px-3 font-semibold font-mono-num">{isVi ? 'Mã chứng chỉ' : 'Certificate Ref'}</th>
-                  <th className="py-2 px-3 font-semibold font-mono-num">{isVi ? 'Hiệu lực đến' : 'Valid Through'}</th>
-                  <th className="py-2 pl-3 font-semibold text-right">{isVi ? 'Trạng thái' : 'Status'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {activeSupplier.certifications.map((cert, i) => (
-                  <tr key={cert}>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-900">{cert}</td>
-                    <td className="py-2.5 px-3 text-slate-600">
-                      {AUDIT_ISSUERS[i % AUDIT_ISSUERS.length]}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-num text-slate-700">
-                      VN-{activeSupplier.yearEstablished}-{(i + 1) * 408}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-num text-slate-700">31/12/2028</td>
-                    <td className="py-2.5 pl-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
-                      {isVi ? 'Còn hiệu lực' : 'Verified Active'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Storefront Products (B2B + Linked VietExpress Retail) */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              {isVi
-                ? `Danh mục sản phẩm của nhà máy (${supProducts.length})`
-                : `Factory Catalog (${supProducts.length})`}
-            </h2>
-            {activeSupplier.retailEnabled && (
-              <span className="text-xs font-medium text-[#C2410C]">
-                {isVi ? 'Đã liên kết kênh bán lẻ VietExpress' : 'VietExpress Retail Channel Linked'}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {supProducts.map((p) => (
-              <div
-                key={p.id}
-                className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
-              >
-                <div className="aspect-[4/3] bg-slate-100">
-                  <SafeImage src={p.imageUrl} alt={p.title} className="w-full h-full object-cover" />
+        {/* Flagship Product Showcase Block (Curated in Storefront Studio) */}
+        {showSec('product_showcase') && pinnedShowcaseProducts.length > 0 && (
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 shadow-[0_4px_18px_rgba(15,41,74,0.03)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                  <Star className="w-3.5 h-3.5" />
+                  {isVi ? 'Khu Trưng bày Sản phẩm Chủ lực (Flagship Showcase)' : 'Flagship Product Showcase'}
                 </div>
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <h3 className="text-sm font-semibold text-slate-900 line-clamp-2">{p.title}</h3>
-                    <p className="text-xs font-mono-num text-slate-600">
-                      {isVi ? 'Giá xuất' : 'FOB'} {formatMoney(p.fobPriceMinUsd, currency)}–{formatMoney(p.fobPriceMaxUsd, currency)} · {isVi ? 'Tối thiểu' : 'MOQ'} {p.moq} {p.unit}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onSelectProduct(p)}
-                      className="flex-1 py-2 px-3 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-[#C2410C] transition-colors"
-                    >
-                      {t.viewDetails}
-                    </button>
-                    {p.channel !== 'b2b' && (
+                <h2 className="text-base sm:text-lg font-bold text-[#0F294A]">
+                  {isVi
+                    ? `Sản phẩm Xuất khẩu Tiêu biểu của ${activeSupplier.companyName}`
+                    : `Featured Export Highlights by ${activeSupplier.companyName}`}
+                </h2>
+              </div>
+              <span className="text-xs text-slate-500 font-mono-num">
+                {pinnedShowcaseProducts.length} {isVi ? 'mã hàng chủ lực' : 'hero SKUs'}
+              </span>
+            </div>
+
+            {effectiveShowcaseStyle === 'wholesale_table' ? (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs border-collapse min-w-[640px]">
+                  <thead>
+                    <tr className="bg-[#F8FBFF] border-b border-slate-200 text-slate-600">
+                      <th className="py-2.5 px-3 font-semibold">{isVi ? 'Sản phẩm chủ lực' : 'Flagship SKU'}</th>
+                      <th className="py-2.5 px-3 font-semibold font-mono-num">{isVi ? 'Mã HS' : 'HS Code'}</th>
+                      <th className="py-2.5 px-3 font-semibold font-mono-num">{isVi ? 'MOQ' : 'MOQ'}</th>
+                      <th className="py-2.5 px-3 font-semibold font-mono-num text-right">{isVi ? 'Giá FOB Sỉ' : 'FOB Range'}</th>
+                      <th className="py-2.5 px-3 font-semibold font-mono-num text-right">{isVi ? 'Giao hàng' : 'Lead Time'}</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">{isVi ? 'Thao tác' : 'Action'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {pinnedShowcaseProducts.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-2.5">
+                            <SafeImage src={p.imageUrl} alt={p.title} className="w-11 h-11 rounded-lg object-cover shrink-0" />
+                            <div className="font-semibold text-[#0F294A] line-clamp-2">{p.title}</div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-num text-slate-600">{p.hsCode}</td>
+                        <td className="py-2.5 px-3 font-mono-num">{p.moq} {p.unit}</td>
+                        <td className="py-2.5 px-3 font-mono-num text-right font-bold text-[#1D4ED8]">
+                          {formatMoney(p.fobPriceMinUsd, currency)} – {formatMoney(p.fobPriceMaxUsd, currency)}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-num text-right text-slate-600">
+                          {p.leadTimeDays} {isVi ? 'ngày' : 'd'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(p)}
+                            className="px-3 py-1.5 text-xs font-semibold text-white vs-btn-royal rounded-lg whitespace-nowrap"
+                          >
+                            {isVi ? 'Xem & Đặt sỉ' : 'View / Order'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : effectiveShowcaseStyle === 'editorial_split' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pinnedShowcaseProducts.map((p) => (
+                  <div
+                    key={p.id}
+                    className="grid grid-cols-1 sm:grid-cols-12 border border-slate-200 rounded-xl overflow-hidden bg-[#F8FAFC] hover:border-[#93C5FD] transition-all"
+                  >
+                    <div className="sm:col-span-5 aspect-[4/3] sm:aspect-auto bg-slate-100">
+                      <SafeImage src={p.imageUrl} alt={p.title} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="sm:col-span-7 p-4 flex flex-col justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-mono-num text-[#0284C7] font-semibold">
+                          HS {p.hsCode} · {p.fobPort}
+                        </div>
+                        <h3 className="text-sm font-bold text-[#0F294A] line-clamp-2">{p.title}</h3>
+                        <p className="text-xs text-slate-600 line-clamp-2">{p.specsSummary}</p>
+                        <div className="text-sm font-bold font-mono-num text-[#1D4ED8] pt-1">
+                          {formatMoney(p.fobPriceMinUsd, currency)} – {formatMoney(p.fobPriceMaxUsd, currency)} / {p.unit}
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => onAddToRetailCart(p, 1)}
-                        className="inline-flex items-center gap-1 py-2 px-3 text-xs font-semibold text-slate-900 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
+                        onClick={() => onSelectProduct(p)}
+                        className="w-full py-2 px-3 text-xs font-semibold text-white vs-btn-royal rounded-lg"
                       >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        {formatMoney(p.retailPriceUsd, currency)}
+                        {t.viewDetails}
                       </button>
-                    )}
+                    </div>
                   </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {pinnedShowcaseProducts.map((p) => (
+                  <div
+                    key={p.id}
+                    className="bg-[#F8FBFF] border border-[#DCE7F7] rounded-xl overflow-hidden flex flex-col hover:border-[#93C5FD] transition-all"
+                  >
+                    <div className="aspect-[16/10] bg-slate-100">
+                      <SafeImage src={p.imageUrl} alt={p.title} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono-num text-[#0284C7] font-semibold">
+                          HS {p.hsCode} · {isVi ? `Tối thiểu ${p.moq} ${p.unit}` : `MOQ ${p.moq} ${p.unit}`}
+                        </div>
+                        <h3 className="text-sm font-bold text-[#0F294A] line-clamp-2">{p.title}</h3>
+                        <div className="text-sm font-bold font-mono-num text-[#1D4ED8]">
+                          FOB {formatMoney(p.fobPriceMinUsd, currency)} – {formatMoney(p.fobPriceMaxUsd, currency)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(p)}
+                        className="w-full py-2 px-3 text-xs font-semibold text-white vs-btn-royal rounded-lg"
+                      >
+                        {isVi ? 'Xem chi tiết & Báo giá bậc thang' : 'View Tiers & Order'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Storefront Export Readiness 0-100 Score */}
+        <ExportReadinessCard
+          supplier={activeSupplier}
+          products={supProducts}
+          lang={lang}
+        />
+
+        {/* Multi-Dimensional Factory Trust Scorecard */}
+        {showSec('trust_scorecard') && (
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  {isVi ? scorecard.overallGradeVi : scorecard.overallGradeEn}
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-[#0F294A]">
+                  {isVi ? 'Hồ sơ đánh giá tín nhiệm đa chiều của nhà máy' : 'Multi-Dimensional Factory Trust Scorecard'}
+                </h2>
+              </div>
+              <span className="text-xs text-slate-500 font-mono-num">
+                {isVi ? `${scorecard.yearsExporting} năm kinh nghiệm xuất khẩu` : `${scorecard.yearsExporting} yrs export history`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <span className="text-slate-500 block">{isVi ? 'Giao hàng đúng hẹn' : 'On-Time Delivery'}</span>
+                <div className="text-lg font-bold font-mono-num text-emerald-700">{scorecard.onTimeDeliveryPct}%</div>
+                <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${scorecard.onTimeDeliveryPct}%` }} />
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <span className="text-slate-500 block">{isVi ? 'Tốc độ phản hồi TB' : 'Avg Response Speed'}</span>
+                <div className="text-lg font-bold font-mono-num text-[#0F294A]">
+                  &lt; {scorecard.avgResponseHours} {isVi ? 'giờ' : 'hrs'}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isVi ? 'Trong giờ làm việc Việt Nam' : 'During Vietnam business hours'}
+                </div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <span className="text-slate-500 block">{isVi ? 'Tỷ lệ khách đặt lại đơn' : 'Buyer Reorder Rate'}</span>
+                <div className="text-lg font-bold font-mono-num text-[#1D4ED8]">{scorecard.reorderRatePct}%</div>
+                <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#1D4ED8] rounded-full" style={{ width: `${scorecard.reorderRatePct}%` }} />
+                </div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <span className="text-slate-500 block">{isVi ? 'Tỷ lệ đạt kiểm định QC' : 'Pre-Shipment QC Pass'}</span>
+                <div className="text-lg font-bold font-mono-num text-emerald-700">{scorecard.qcPassRatePct}%</div>
+                <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${scorecard.qcPassRatePct}%` }} />
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Free OpenStreetMap / Vector Industrial Corridor for This Factory */}
+        {showSec('logistics_map') && (
+          <VietnamLogisticsMap
+            suppliers={[activeSupplier]}
+            focusedSupplier={activeSupplier}
+            lang={lang}
+            currency={currency}
+          />
+        )}
+
+        {/* Deep Factory Audit Dossier & Verified Certificate Registry */}
+        {showSec('compliance_dossier') && (
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                  <FileCheck2 className="w-4 h-4" />
+                  {isVi ? 'Hồ sơ kiểm định thực địa tại Việt Nam' : 'On-Site Vietnam Factory Audit Dossier'}
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-[#0F294A]">
+                  {isVi
+                    ? 'Chứng chỉ tuân thủ & Năng lực dây chuyền sản xuất'
+                    : 'Verified Compliance Certificates & Production Capability'}
+                </h2>
+              </div>
+              <span className="text-[11px] sm:text-xs font-mono-num text-slate-500">
+                {isVi
+                  ? `Kiểm định gần nhất: Quý 4/2026 · ${activeSupplier.province}`
+                  : `Last On-Site Inspection: Q4 2026 · ${activeSupplier.province}`}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+              <table className="w-full text-left text-xs border-collapse min-w-[520px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3 font-semibold">{isVi ? 'Tiêu chuẩn chứng nhận' : 'Certification Standard'}</th>
+                    <th className="py-2 px-3 font-semibold">{isVi ? 'Đơn vị kiểm định' : 'Auditing Body'}</th>
+                    <th className="py-2 px-3 font-semibold font-mono-num">{isVi ? 'Mã chứng chỉ' : 'Certificate Ref'}</th>
+                    <th className="py-2 px-3 font-semibold font-mono-num">{isVi ? 'Hiệu lực đến' : 'Valid Through'}</th>
+                    <th className="py-2 pl-3 font-semibold text-right">{isVi ? 'Trạng thái' : 'Status'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {activeSupplier.certifications.map((cert, i) => (
+                    <tr key={cert}>
+                      <td className="py-2.5 pr-3 font-semibold text-[#0F294A]">{cert}</td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        {AUDIT_ISSUERS[i % AUDIT_ISSUERS.length]}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-num text-slate-700">
+                        VN-{activeSupplier.yearEstablished}-{(i + 1) * 408}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-num text-slate-700">31/12/2028</td>
+                      <td className="py-2.5 pl-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
+                        {isVi ? 'Còn hiệu lực' : 'Verified Active'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* Storefront Products (B2B + Linked VietExpress Retail) */}
+        {showSec('full_catalog') && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-[#0F294A]">
+                {isVi
+                  ? `Danh mục sản phẩm của nhà máy (${supProducts.length})`
+                  : `Factory Catalog (${supProducts.length})`}
+              </h2>
+              {activeSupplier.retailEnabled && (
+                <span className="text-xs font-medium text-[#0284C7]">
+                  {isVi ? 'Đã liên kết kênh bán lẻ VietExpress' : 'VietExpress Retail Channel Linked'}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+              {supProducts.map((p) => (
+                <div
+                  key={p.id}
+                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col vs-card-luxury"
+                >
+                  <div className="aspect-[4/3] bg-slate-100">
+                    <SafeImage src={p.imageUrl} alt={p.title} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm font-semibold text-[#0F294A] line-clamp-2">{p.title}</h3>
+                      <p className="text-xs font-mono-num text-slate-600">
+                        {isVi ? 'Giá xuất' : 'FOB'} {formatMoney(p.fobPriceMinUsd, currency)}–{formatMoney(p.fobPriceMaxUsd, currency)} · {isVi ? 'Tối thiểu' : 'MOQ'} {p.moq} {p.unit}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(p)}
+                        className="flex-1 py-2 px-3 text-xs font-semibold text-white vs-btn-royal rounded-lg transition-colors"
+                      >
+                        {t.viewDetails}
+                      </button>
+                      {onAddToSampleBasket && p.sampleAvailable && (
+                        <button
+                          type="button"
+                          onClick={() => onAddToSampleBasket(p)}
+                          title={isVi ? 'Đặt hàng mẫu 1 chạm (Hoàn 100% khi chốt sỉ)' : '1-Click Sample'}
+                          className="inline-flex items-center gap-1 py-2 px-2.5 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors whitespace-nowrap"
+                        >
+                          <PackageCheck className="w-3.5 h-3.5" />
+                          {isVi ? 'Mẫu' : 'Sample'}
+                        </button>
+                      )}
+                      {p.channel !== 'b2b' && (
+                        <button
+                          type="button"
+                          onClick={() => onAddToRetailCart(p, 1)}
+                          className="inline-flex items-center gap-1 py-2 px-2.5 text-xs font-semibold text-[#0F294A] bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          {formatMoney(p.retailPriceUsd, currency)}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Direct Factory Admin Inquiry Box */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="w-4 h-4 text-[#C2410C]" />
-            <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              {isVi
-                ? `Mở Phòng Đàm phán trực tiếp với ${activeSupplier.companyName}`
-                : `Open Live Negotiation Room with ${activeSupplier.companyName}`}
-            </h2>
-          </div>
+        {showSec('direct_inquiry') && (
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-[#1D4ED8]" />
+              <h2 className="text-sm sm:text-base font-bold text-[#0F294A]">
+                {isVi
+                  ? `Mở Phòng Đàm phán trực tiếp với ${activeSupplier.companyName}`
+                  : `Open Live Negotiation Room with ${activeSupplier.companyName}`}
+              </h2>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder={
+                  isVi
+                    ? 'Tiêu đề trao đổi (VD: Xin báo giá gia công & chứng nhận xuất xứ C/O)'
+                    : 'Inquiry subject (e.g. OEM factory audit / C/O Form EUR.1 contract)'
+                }
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              />
+              <div className="flex items-center text-xs text-slate-500">
+                <Globe2 className="w-4 h-4 mr-2 shrink-0 text-[#0284C7]" />
+                {isVi
+                  ? 'Kết nối thẳng phòng kinh doanh xuất khẩu · Phản hồi trung bình dưới 4 giờ làm việc'
+                  : 'Direct factory export desk · Avg response under 4 business hours'}
+              </div>
+            </div>
+            <textarea
+              rows={3}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
               placeholder={
                 isVi
-                  ? 'Tiêu đề trao đổi (VD: Xin báo giá gia công & chứng nhận xuất xứ C/O)'
-                  : 'Inquiry subject (e.g. OEM factory audit / C/O Form EUR.1 contract)'
+                  ? 'Chia sẻ quy cách kỹ thuật, số lượng dự kiến, chứng chỉ yêu cầu và cảng giao hàng...'
+                  : 'Share product specifications, target volume, certifications needed, and destination port...'
               }
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
             />
-            <div className="flex items-center text-xs text-slate-500">
-              <Globe2 className="w-4 h-4 mr-2 shrink-0" />
-              {isVi
-                ? 'Kết nối thẳng phòng kinh doanh xuất khẩu · Phản hồi trung bình dưới 4 giờ làm việc'
-                : 'Direct factory export desk · Avg response under 4 business hours'}
-            </div>
-          </div>
-          <textarea
-            rows={3}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder={
-              isVi
-                ? 'Chia sẻ quy cách kỹ thuật, số lượng dự kiến, chứng chỉ yêu cầu và cảng giao hàng...'
-                : 'Share product specifications, target volume, certifications needed, and destination port...'
-            }
-            className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
-          />
-          <button
-            type="button"
-            disabled={sending}
-            onClick={() => handleDirectFactoryMessage(activeSupplier)}
-            className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50"
-          >
-            {t.sendInquiry}
-          </button>
-        </section>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => handleDirectFactoryMessage(activeSupplier)}
+              className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-white vs-btn-royal rounded-xl disabled:opacity-50"
+            >
+              {t.sendInquiry}
+            </button>
+          </section>
+        )}
 
         {/* Gold Exporter Digital Showroom & Printable Capability Profile Modal */}
         {showShowroomModal && (
@@ -827,10 +1080,38 @@ export function SuppliersDirectoryView({
                   </>
                 ) : (
                   <>
-                    Inspect <strong>{activeSupplier.companyName}</strong> ({activeSupplier.industrialZone}) live via HD camera walk-through with the factory export manager.
+                    Inspect <strong>{activeSupplier.companyName}</strong> ({activeSupplier.industrialZone}) via HD live video walk-through or schedule an on-site industrial zone visit.
                   </>
                 )}
               </p>
+
+              {/* Tour Format Toggle: Live Video Call vs On-Site Visit */}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTourFormat('video_live')}
+                  className={`p-2.5 rounded-xl border text-left font-semibold transition-colors ${
+                    tourFormat === 'video_live'
+                      ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <div>{isVi ? 'Gọi Video trực tuyến' : 'Live Video Tour'}</div>
+                  <div className="text-[10px] font-normal opacity-80">Zoom · Google Meet · Zalo</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTourFormat('onsite_visit')}
+                  className={`p-2.5 rounded-xl border text-left font-semibold transition-colors ${
+                    tourFormat === 'onsite_visit'
+                      ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <div>{isVi ? 'Ghé thăm Nhà máy' : 'On-Site Factory Visit'}</div>
+                  <div className="text-[10px] font-normal opacity-80">{activeSupplier.province}</div>
+                </button>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label>
@@ -919,9 +1200,9 @@ export function SuppliersDirectoryView({
                 <button
                   type="submit"
                   disabled={sending}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-white vs-btn-royal rounded-lg disabled:opacity-50"
                 >
-                  {isVi ? 'Gửi lịch hẹn thăm xưởng' : 'Request Live Tour'}
+                  {isVi ? 'Xác nhận đặt lịch thăm xưởng' : 'Confirm Factory Tour'}
                 </button>
               </div>
             </form>
@@ -978,6 +1259,26 @@ export function SuppliersDirectoryView({
           >
             <Palette className="w-3.5 h-3.5" />
             {isVi ? 'Phòng mẫu OEM 3D' : 'OEM 3D Studio'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('container_3d')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'container_3d' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            <Box className="w-3.5 h-3.5" />
+            {isVi ? 'Xếp Container 3D' : '3D Container'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('compliance')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'compliance' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {isVi ? 'Kho Chứng chỉ' : 'Cert Vault'}
           </button>
           <button
             type="button"
@@ -1051,6 +1352,23 @@ export function SuppliersDirectoryView({
           lang={lang}
           currency={currency}
           onRfqCreated={onRefreshAll}
+        />
+      )}
+
+      {subTab === 'container_3d' && (
+        <ContainerLoadOptimizer
+          lang={lang}
+          currency={currency}
+          onJumpToLcl={() => setSubTab('lcl')}
+          onJumpToFreight={onOpenFreight}
+        />
+      )}
+
+      {subTab === 'compliance' && (
+        <ComplianceVaultHub
+          suppliers={suppliers}
+          mySuppliers={mySuppliers}
+          lang={lang}
         />
       )}
 

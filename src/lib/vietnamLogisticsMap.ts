@@ -8,6 +8,7 @@ export interface VietnamPortHub {
   lng: number;
   capacityNoteVi: string;
   capacityNoteEn: string;
+  imageUrl: string;
 }
 
 export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
@@ -21,6 +22,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 106.7947,
     capacityNoteVi: 'Cảng container lớn nhất Việt Nam · Tuyến Á – Âu – Mỹ',
     capacityNoteEn: 'Vietnam largest container terminal · Asia–EU–US routes',
+    imageUrl: '/src/assets/images/vietsource_thumbnail_1797505766777.jpg',
   },
   {
     id: 'port_cai_mep',
@@ -32,6 +34,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 107.0124,
     capacityNoteVi: 'Đón tàu mẹ 200.000 DWT đi thẳng Bờ Tây/Đông Hoa Kỳ & EU',
     capacityNoteEn: 'Direct 200,000 DWT mother vessels to US & Europe',
+    imageUrl: '/src/assets/images/vn_steel_container_1797561882819.jpg',
   },
   {
     id: 'port_hai_phong',
@@ -43,6 +46,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 106.8856,
     capacityNoteVi: 'Cửa ngõ xuất khẩu miền Bắc đi Nhật Bản, Hàn Quốc & Bắc Mỹ',
     capacityNoteEn: 'Northern Vietnam gateway to Japan, Korea & North America',
+    imageUrl: '/src/assets/images/vietsource_thumbnail_1797505766777.jpg',
   },
   {
     id: 'port_da_nang',
@@ -54,6 +58,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 108.2194,
     capacityNoteVi: 'Trung tâm trung chuyển miền Trung & hành lang Đông – Tây',
     capacityNoteEn: 'Central Vietnam container & East-West corridor port',
+    imageUrl: '/src/assets/images/vn_steel_container_1797561882819.jpg',
   },
   {
     id: 'port_quy_nhon',
@@ -65,6 +70,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 109.2512,
     capacityNoteVi: 'Cảng xuất nông sản, cà phê Tây Nguyên & đồ gỗ chủ lực',
     capacityNoteEn: 'Key Central Highlands coffee, agri & timber export port',
+    imageUrl: '/src/assets/images/product_furniture_acacia_1797492835912.jpg',
   },
   {
     id: 'air_tan_son_nhat',
@@ -76,6 +82,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 106.6519,
     capacityNoteVi: 'Chuyển phát nhanh hàng mẫu & đơn bán lẻ toàn cầu 3–5 ngày',
     capacityNoteEn: '3–5 day air express for samples & VietExpress orders',
+    imageUrl: '/src/assets/images/vn_bio_packaging_1797561805218.jpg',
   },
   {
     id: 'air_noi_bai',
@@ -87,6 +94,7 @@ export const VIETNAM_EXPORT_HUBS: VietnamPortHub[] = [
     lng: 105.8042,
     capacityNoteVi: 'Cửa ngõ linh kiện điện tử & cơ khí chính xác miền Bắc',
     capacityNoteEn: 'Northern air freight hub for CNC & electronics',
+    imageUrl: '/src/assets/images/product_cnc_electronics_1797492833089.jpg',
   },
 ];
 
@@ -103,21 +111,53 @@ const PROVINCE_COORDS: Record<string, { lat: number; lng: number }> = {
   'hà nội': { lat: 20.9776, lng: 105.9136 },
   'ha noi': { lat: 20.9776, lng: 105.9136 },
   'đồng nai': { lat: 10.9465, lng: 106.8427 },
+  'dong nai': { lat: 10.9465, lng: 106.8427 },
   'hải phòng': { lat: 20.8449, lng: 106.6881 },
+  'hai phong': { lat: 20.8449, lng: 106.6881 },
   'đà nẵng': { lat: 16.0544, lng: 108.2022 },
+  'da nang': { lat: 16.0544, lng: 108.2022 },
   'bình định': { lat: 13.7829, lng: 109.2196 },
+  'binh dinh': { lat: 13.7829, lng: 109.2196 },
   'long an': { lat: 10.6086, lng: 106.4055 },
   'lâm đồng': { lat: 11.5479, lng: 107.8077 },
+  'an giang': { lat: 10.3864, lng: 105.4352 },
+  'bến tre': { lat: 10.2434, lng: 106.3756 },
+  'ben tre': { lat: 10.2434, lng: 106.3756 },
+  'ninh bình': { lat: 20.2506, lng: 105.9745 },
+  'ninh binh': { lat: 20.2506, lng: 105.9745 },
+  'thái nguyên': { lat: 21.5672, lng: 105.8252 },
+  'thai nguyen': { lat: 21.5672, lng: 105.8252 },
+  'hải dương': { lat: 20.9373, lng: 106.3146 },
+  'hai duong': { lat: 20.9373, lng: 106.3146 },
+  'quảng nam': { lat: 15.5394, lng: 108.0191 },
+  'quang nam': { lat: 15.5394, lng: 108.0191 },
+  'quảng ngãi': { lat: 15.1214, lng: 108.8044 },
+  'quang ngai': { lat: 15.1214, lng: 108.8044 },
+  'hưng yên': { lat: 20.6464, lng: 106.0511 },
+  'hung yen': { lat: 20.6464, lng: 106.0511 },
+  'cần thơ': { lat: 10.0452, lng: 105.7469 },
+  'can tho': { lat: 10.0452, lng: 105.7469 },
+  'bà rịa': { lat: 10.5417, lng: 107.2429 },
+  'tây ninh': { lat: 11.3352, lng: 106.1099 },
 };
 
-export function resolveProvinceCoords(province: string): { lat: number; lng: number } {
+export function resolveProvinceCoords(province: string, salt = 0): { lat: number; lng: number } {
   const key = province.trim().toLowerCase();
+  let base = { lat: 10.8231, lng: 106.6297 };
   for (const [k, coords] of Object.entries(PROVINCE_COORDS)) {
     if (key.includes(k) || k.includes(key)) {
-      return coords;
+      base = coords;
+      break;
     }
   }
-  return { lat: 10.8231, lng: 106.6297 };
+  if (!salt) return base;
+  // Deterministic micro-offset (~4–9km) so multiple factories in the same province stay clickable
+  const angle = (salt * 137.5 * Math.PI) / 180;
+  const radius = 0.045 + (salt % 3) * 0.02;
+  return {
+    lat: Number((base.lat + Math.cos(angle) * radius).toFixed(4)),
+    lng: Number((base.lng + Math.sin(angle) * radius).toFixed(4)),
+  };
 }
 
 export function resolvePrimaryPort(exportPorts: string[]): VietnamPortHub {

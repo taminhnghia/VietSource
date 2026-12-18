@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Banknote, BellRing, CheckCircle2, FileText, Gavel, Plus, Radar, Scale, Send, Sparkles } from 'lucide-react';
+import { Banknote, BellRing, CheckCircle2, FileSignature, FileText, Gavel, Plane, Plus, Radar, Scale, Send, Sparkles } from 'lucide-react';
 import {
   CurrencyCode,
   EscrowOrder,
@@ -27,8 +27,10 @@ import { ReverseAuctionHub } from './ReverseAuctionHub';
 import { RfqQuoteMatrixModal } from './RfqQuoteMatrixModal';
 import { HsTariffRadar } from './HsTariffRadar';
 import { InvoiceFactoringHub } from './InvoiceFactoringHub';
+import { BlanketContractHub } from './BlanketContractHub';
+import { MultimodalFreightHub } from './MultimodalFreightHub';
 
-export type RfqSubView = 'rfq' | 'auction' | 'hs_radar' | 'factoring';
+export type RfqSubView = 'rfq' | 'auction' | 'hs_radar' | 'factoring' | 'blanket_po' | 'multimodal';
 
 interface RfqMarketplaceViewProps {
   rfqs: RfqRequest[];
@@ -423,6 +425,32 @@ export function RfqMarketplaceView({
           <Banknote className={`w-3.5 h-3.5 ${activeSubView === 'factoring' ? 'text-sky-200' : 'text-[#0284C7]'}`} />
           {isVi ? 'Ứng vốn Hóa đơn (80%)' : 'Invoice Factoring (80%)'}
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('blanket_po')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'blanket_po'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <FileSignature className={`w-3.5 h-3.5 ${activeSubView === 'blanket_po' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
+          {isVi ? 'Hợp đồng Khung (PO)' : 'Blanket PO'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('multimodal')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'multimodal'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Plane className={`w-3.5 h-3.5 ${activeSubView === 'multimodal' ? 'text-sky-200' : 'text-[#0284C7]'}`} />
+          {isVi ? 'Cước Đa Phương thức & BH' : 'Freight & 110% Insurance'}
+        </button>
       </div>
 
       {activeSubView === 'auction' ? (
@@ -451,6 +479,26 @@ export function RfqMarketplaceView({
           mySuppliers={mySuppliers}
           lang={lang}
           currency={currency}
+        />
+      ) : activeSubView === 'blanket_po' ? (
+        <BlanketContractHub
+          suppliers={suppliers}
+          lang={lang}
+          currency={currency}
+          onOrderCreated={onOrderCreated}
+        />
+      ) : activeSubView === 'multimodal' ? (
+        <MultimodalFreightHub
+          lang={lang}
+          currency={currency}
+          onStartRfqWithRoute={(preset) => {
+            setTitle(preset.title);
+            setCategory(preset.category);
+            setDestinationPort(preset.destinationPort);
+            setDetails(preset.details);
+            setActiveSubView('rfq');
+            setShowPostForm(true);
+          }}
         />
       ) : (
         <>
