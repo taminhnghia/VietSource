@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ArrowUpRight,
-  Building2,
   FileSpreadsheet,
   PackageCheck,
   ShieldCheck,
@@ -10,6 +9,7 @@ import {
 import { CurrencyCode, LangCode, ProductListing } from '../types';
 import { CATEGORY_LABELS, formatMoney } from '../i18n/translations';
 import { SafeImage } from './SafeImage';
+import { CompanyLogoBadge } from './CompanyLogoBadge';
 
 interface QuickViewModalProps {
   product: ProductListing;
@@ -141,10 +141,14 @@ export function QuickViewModal({
                     onClose();
                     onViewSupplier(product.supplierId);
                   }}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[#0F294A] hover:text-[#1D4ED8]"
+                  className="inline-flex items-center gap-2 font-semibold text-[#0F294A] hover:text-[#1D4ED8]"
                 >
-                  <Building2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                  {product.supplierName}
+                  <CompanyLogoBadge
+                    supplierId={product.supplierId}
+                    companyName={product.supplierName}
+                    size="sm"
+                  />
+                  <span>{product.supplierName}</span>
                 </button>
                 <span className="font-mono-num text-[11px] text-emerald-700 inline-flex items-center gap-1 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />

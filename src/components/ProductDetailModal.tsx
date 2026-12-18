@@ -25,6 +25,7 @@ import {
 import { CATEGORY_LABELS, CURRENCY_RATES, Dictionary, formatMoney } from '../i18n/translations';
 import { calculateContainerLoad, VIETNAM_FTA_MARKETS } from '../lib/tradeCalculators';
 import { SafeImage } from './SafeImage';
+import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { useAuth } from '../context/AuthContext';
 import { createEscrowOrder, createTradeInquiry, drawTradeCredit } from '../services/tradeService';
 import { ProformaInvoiceModal } from './ProformaInvoiceModal';
@@ -356,9 +357,14 @@ export function ProductDetailModal({
                     onClose();
                     onViewSupplier(product.supplierId);
                   }}
-                  className="text-sm font-semibold text-slate-900 hover:text-[#C2410C] text-left"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 hover:text-[#C2410C] text-left"
                 >
-                  {product.supplierName}
+                  <CompanyLogoBadge
+                    supplierId={product.supplierId}
+                    companyName={product.supplierName}
+                    size="sm"
+                  />
+                  <span>{product.supplierName}</span>
                 </button>
                 <span className="text-[11px] sm:text-xs font-medium text-emerald-700 whitespace-nowrap">
                   {isVi ? 'Nhà máy VN đã kiểm định' : 'Verified Vietnam Factory'}

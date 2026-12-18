@@ -130,7 +130,7 @@ export async function fetchPublicCatalog(): Promise<{
 
   try {
     const supSnap = await getDocs(
-      query(collection(db, 'suppliers'), where('status', '==', 'verified'), limit(40)),
+      query(collection(db, 'suppliers'), where('status', '==', 'verified'), limit(100)),
     );
     liveSuppliers = supSnap.docs.map((d) => d.data() as SupplierStorefront);
   } catch (err) {
@@ -139,7 +139,7 @@ export async function fetchPublicCatalog(): Promise<{
 
   try {
     const prodSnap = await getDocs(
-      query(collection(db, 'products'), where('status', '==', 'active'), limit(50)),
+      query(collection(db, 'products'), where('status', '==', 'active'), limit(200)),
     );
     liveProducts = prodSnap.docs.map((d) => d.data() as ProductListing);
   } catch (err) {
@@ -199,49 +199,73 @@ export async function seedCatalogAsAdmin(): Promise<void> {
   if (!uid) throw new Error('Sign in required');
 
   try {
-    const batch = writeBatch(db);
+    const ops: Array<() => { ref: ReturnType<typeof doc>; payload: Record<string, unknown> }> = [];
+
     for (const sup of DEMO_SUPPLIERS) {
       const { isDemo: _d, ...clean } = sup;
-      batch.set(doc(db, 'suppliers', sup.id), {
-        ...clean,
-        ownerUid: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      ops.push(() => ({
+        ref: doc(db, 'suppliers', sup.id),
+        payload: {
+          ...clean,
+          ownerUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      }));
     }
-    await batch.commit();
 
-    const prodBatch = writeBatch(db);
     for (const prod of DEMO_PRODUCTS) {
       const { isDemo: _d, ...clean } = prod;
-      prodBatch.set(doc(db, 'products', prod.id), {
-        ...clean,
-        supplierOwnerUid: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      ops.push(() => ({
+        ref: doc(db, 'products', prod.id),
+        payload: {
+          ...clean,
+          supplierOwnerUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      }));
     }
+
     for (const rfq of DEMO_RFQS) {
       const { isDemo: _d, ...clean } = rfq;
-      prodBatch.set(doc(db, 'rfqs', rfq.id), {
-        ...clean,
-        buyerUid: uid,
-        quoteCount: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      ops.push(() => ({
+        ref: doc(db, 'rfqs', rfq.id),
+        payload: {
+          ...clean,
+          buyerUid: uid,
+          quoteCount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      }));
     }
+
     for (const gb of DEMO_GROUP_BUYS) {
       const { isDemo: _d, ...clean } = gb;
-      prodBatch.set(doc(db, 'group_buys', gb.id), {
-        ...clean,
-        creatorUid: uid,
-        participantCount: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      ops.push(() => ({
+        ref: doc(db, 'group_buys', gb.id),
+        payload: {
+          ...clean,
+          creatorUid: uid,
+          participantCount: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      }));
     }
-    await prodBatch.commit();
+
+    // Commit in safe chunks of 45 writes per Firestore batch
+    const CHUNK_SIZE = 45;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const buildOp of chunk) {
+        const { ref, payload } = buildOp();
+        batch.set(ref, payload);
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'suppliers/products/rfqs/group_buys');
   }

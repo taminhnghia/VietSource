@@ -65,6 +65,8 @@ import { OemMockupStudio } from './OemMockupStudio';
 import { ContainerLoadOptimizer } from './ContainerLoadOptimizer';
 import { ComplianceVaultHub } from './ComplianceVaultHub';
 import { ExportReadinessCard } from './ExportReadinessCard';
+import { CompanyLogoBadge } from './CompanyLogoBadge';
+import { resolveCompanyBrand } from '../lib/companyLogos';
 
 export type SuppliersSubTab =
   | 'directory'
@@ -133,12 +135,17 @@ export function SuppliersDirectoryView({
   const { user, profile, signInWithGoogle } = useAuth();
   const isVi = lang === 'vi';
   const [subTab, setSubTab] = useState<SuppliersSubTab>(requestedSubTab || 'directory');
+  const [visibleCount, setVisibleCount] = useState(12);
 
   useEffect(() => {
     if (requestedSubTab) {
       setSubTab(requestedSubTab);
     }
   }, [requestedSubTab]);
+
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [searchQuery]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -511,9 +518,28 @@ export function SuppliersDirectoryView({
                   </button>
                 </div>
               </div>
-              <h1 className="text-xl sm:text-3xl font-bold text-[#0F294A] leading-tight">
-                {activeSupplier.companyName}
-              </h1>
+              <div className="flex items-start gap-3.5">
+                <CompanyLogoBadge
+                  supplierId={activeSupplier.id}
+                  companyName={activeSupplier.companyName}
+                  size="lg"
+                  className="mt-0.5"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h1 className="text-xl sm:text-3xl font-bold text-[#0F294A] leading-tight">
+                    {activeSupplier.companyName}
+                  </h1>
+                  {(() => {
+                    const brand = resolveCompanyBrand(activeSupplier.id, activeSupplier.companyName);
+                    return brand.domain ? (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0284C7]">
+                        <Globe2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{brand.domain}</span>
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+              </div>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeSupplier.description}</p>
               <p className="text-xs text-slate-500">
                 {activeSupplier.industrialZone} · {activeSupplier.certifications.join(' · ')}
@@ -1580,8 +1606,25 @@ export function SuppliersDirectoryView({
             currency={currency}
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>
+              {isVi
+                ? `Đang hiển thị ${Math.min(visibleCount, filtered.length)} / ${filtered.length} doanh nghiệp & nhà máy Việt Nam`
+                : `Showing ${Math.min(visibleCount, filtered.length)} of ${filtered.length} verified Vietnamese enterprises`}
+            </span>
+            {filtered.length > visibleCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount(filtered.length)}
+                className="font-semibold text-[#1D4ED8] hover:underline"
+              >
+                {isVi ? `Hiển thị tất cả (${filtered.length})` : `Show all (${filtered.length})`}
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-            {filtered.map((sup) => {
+            {filtered.slice(0, visibleCount).map((sup) => {
               const count = products.filter((p) => p.supplierId === sup.id).length;
               const score = computeFactoryTrustScorecard(sup, orders, inspections);
               const isSaved = Boolean(findWatchItem(sup.id));
@@ -1590,12 +1633,20 @@ export function SuppliersDirectoryView({
                   key={sup.id}
                   className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col sm:flex-row"
                 >
-                  <div className="sm:w-44 h-44 sm:h-auto bg-slate-100 shrink-0">
+                  <div className="sm:w-44 h-44 sm:h-auto bg-slate-100 shrink-0 relative">
                     <SafeImage
                       src={sup.coverImage}
                       alt={sup.companyName}
                       className="w-full h-full object-cover"
                     />
+                    <div className="absolute bottom-2.5 left-2.5">
+                      <CompanyLogoBadge
+                        supplierId={sup.id}
+                        companyName={sup.companyName}
+                        size="md"
+                        className="shadow-md ring-2 ring-white/95"
+                      />
+                    </div>
                   </div>
                   <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                     <div className="space-y-1.5">
@@ -1625,7 +1676,9 @@ export function SuppliersDirectoryView({
                           </button>
                         </div>
                       </div>
-                      <h2 className="text-sm sm:text-base font-bold text-slate-900">{sup.companyName}</h2>
+                      <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                        {sup.companyName}
+                      </h2>
                       <p className="text-xs text-slate-500">
                         {CATEGORY_LABELS[lang][sup.mainCategory]} · {isVi ? 'Đúng hẹn' : 'OTD'}{' '}
                         <strong className="font-mono-num text-emerald-700">{score.onTimeDeliveryPct}%</strong> ·{' '}
@@ -1656,6 +1709,27 @@ export function SuppliersDirectoryView({
               );
             })}
           </div>
+
+          {filtered.length > visibleCount && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 12)}
+                className="px-5 py-2.5 text-xs font-semibold text-white vs-btn-royal rounded-xl shadow-xs"
+              >
+                {isVi
+                  ? `Xem thêm doanh nghiệp (${filtered.length - visibleCount} còn lại)`
+                  : `Load more factories (${filtered.length - visibleCount} remaining)`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(filtered.length)}
+                className="px-4 py-2.5 text-xs font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+              >
+                {isVi ? `Hiển thị tất cả ${filtered.length}` : `Show all ${filtered.length}`}
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

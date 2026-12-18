@@ -52,6 +52,12 @@ import {
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { useAuth } from '../context/AuthContext';
 import {
+  APP_EDITION_EN,
+  APP_EDITION_VI,
+  APP_RELEASE_DATE,
+  APP_VERSION,
+} from '../lib/appVersion';
+import {
   addSupplierStaff,
   advanceEscrowOrder,
   applyTradeCreditLine,
@@ -77,6 +83,7 @@ import { ExportDocsVaultModal } from './ExportDocsVaultModal';
 import { TradeChatDrawer } from './TradeChatDrawer';
 import { ExportAnalyticsPanel } from './ExportAnalyticsPanel';
 import { QuickStorefrontStudio } from './QuickStorefrontStudio';
+import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS } from '../data/seedCatalog';
 
 interface WorkspaceConsoleProps {
   lang: LangCode;
@@ -498,10 +505,15 @@ export function WorkspaceConsole({
       <div className="lg:hidden bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 truncate">
-              {profile?.displayName || user.displayName}
+            <div className="flex items-center gap-2">
+              <div className="text-sm font-bold text-slate-900 truncate">
+                {profile?.displayName || user.displayName}
+              </div>
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold font-mono-num text-[#0F294A] shrink-0">
+                {APP_VERSION}
+              </span>
             </div>
-            <div className="text-[11px] font-semibold text-[#C2410C]">
+            <div className="text-[11px] font-semibold text-[#1D4ED8]">
               {isAdmin
                 ? isVi
                   ? 'Quản trị viên Hệ thống Tổng'
@@ -655,6 +667,18 @@ export function WorkspaceConsole({
             <LogOut className="w-3.5 h-3.5" />
             {t.signOut}
           </button>
+          <div className="mt-2 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span className="font-semibold text-[#0F294A]">
+              {isVi ? 'Phiên bản ứng dụng' : 'App Version'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-semibold font-mono-num text-[#0F294A]">
+              {APP_VERSION}
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+            <span>{isVi ? 'Cập nhật' : 'Release'}</span>
+            <span className="font-mono-num">{APP_RELEASE_DATE}</span>
+          </div>
         </div>
       </aside>
 
@@ -2371,15 +2395,25 @@ export function WorkspaceConsole({
         {activeTab === 'admin' && isAdmin && (
           <div className="space-y-5 sm:space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-                  {isVi ? 'Quản trị Hệ thống Tổng VietSource' : 'VietSource Platform Admin CMS'}
-                </h1>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-lg sm:text-xl font-bold text-[#0F294A]">
+                    {isVi ? 'Quản trị Hệ thống Tổng VietSource' : 'VietSource Platform Admin CMS'}
+                  </h1>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-bold font-mono-num text-[#1D4ED8]">
+                    {APP_VERSION}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-600">
                   {isVi
                     ? 'Kiểm duyệt nhà máy Việt Nam, quản lý sản phẩm, phân xử tranh chấp ký quỹ, giám sát kiểm định QC và phân quyền tài khoản.'
                     : 'Audit Vietnamese factories, moderate products, arbitrate Escrow disputes, oversee QC reports, and manage platform RBAC.'}
                 </p>
+                <div className="text-[11px] text-slate-500">
+                  {isVi
+                    ? `${APP_EDITION_VI} · Phát hành ${APP_RELEASE_DATE}`
+                    : `${APP_EDITION_EN} · Released ${APP_RELEASE_DATE}`}
+                </div>
               </div>
               <button
                 type="button"
@@ -2388,8 +2422,8 @@ export function WorkspaceConsole({
                   runAction(
                     () => seedCatalogAsAdmin(),
                     isVi
-                      ? 'Đã đồng bộ 5 nhà máy VN, 6 sản phẩm sỉ/lẻ, 4 yêu cầu báo giá và 3 nhóm gom đơn lên hệ thống!'
-                      : 'Synced 5 verified factories, 6 dual-channel products, 4 RFQs, and 3 MOQ Group-Buy pools to live Firestore!',
+                      ? `Đã đồng bộ ${DEMO_SUPPLIERS.length} doanh nghiệp VN, ${DEMO_PRODUCTS.length} sản phẩm sỉ/lẻ, ${DEMO_RFQS.length} yêu cầu báo giá và 3 nhóm gom đơn lên hệ thống!`
+                      : `Synced ${DEMO_SUPPLIERS.length} verified factories, ${DEMO_PRODUCTS.length} dual-channel products, ${DEMO_RFQS.length} RFQs, and 3 MOQ Group-Buy pools to live Firestore!`,
                   )
                 }
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50 whitespace-nowrap self-start sm:self-auto"

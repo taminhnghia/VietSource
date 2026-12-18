@@ -24,6 +24,7 @@ import {
 } from '../types';
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { SafeImage } from './SafeImage';
+import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { useAuth } from '../context/AuthContext';
 import {
   createGroupBuyPool,
@@ -98,12 +99,17 @@ export function RetailMallView({
   const { user, signInWithGoogle } = useAuth();
   const isVi = lang === 'vi';
   const [subTab, setSubTab] = useState<RetailSubTab>(requestedSubTab || 'direct');
+  const [visibleCount, setVisibleCount] = useState(18);
 
   useEffect(() => {
     if (requestedSubTab) {
       setSubTab(requestedSubTab);
     }
   }, [requestedSubTab]);
+
+  useEffect(() => {
+    setVisibleCount(18);
+  }, [selectedCategory, searchQuery, subTab]);
 
   const [detailProduct, setDetailProduct] = useState<ProductListing | null>(null);
   const [pledgeInputs, setPledgeInputs] = useState<Record<string, number>>({});
@@ -349,8 +355,25 @@ export function RetailMallView({
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>
+              {isVi
+                ? `Đang hiển thị ${Math.min(visibleCount, retailItems.length)} / ${retailItems.length} sản phẩm bán lẻ trực tiếp từ xưởng`
+                : `Showing ${Math.min(visibleCount, retailItems.length)} of ${retailItems.length} factory-direct retail items`}
+            </span>
+            {retailItems.length > visibleCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount(retailItems.length)}
+                className="font-semibold text-[#C2410C] hover:underline"
+              >
+                {isVi ? `Xem tất cả (${retailItems.length})` : `Show all (${retailItems.length})`}
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-            {retailItems.map((product) => {
+            {retailItems.slice(0, visibleCount).map((product) => {
               const m = getQuickMetrics(product.id);
               const refListPrice = product.retailPriceUsd * 1.38;
               return (
@@ -379,9 +402,16 @@ export function RetailMallView({
 
                   <div className="p-3 sm:p-5 flex-1 flex flex-col justify-between gap-2.5 sm:gap-4">
                     <div className="space-y-1">
-                      <p className="text-[10px] sm:text-xs text-slate-500 truncate">
-                        {product.supplierProvince} · {product.supplierName}
-                      </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <CompanyLogoBadge
+                          supplierId={product.supplierId}
+                          companyName={product.supplierName}
+                          size="xs"
+                        />
+                        <p className="text-[10px] sm:text-xs text-slate-500 truncate">
+                          {product.supplierProvince} · {product.supplierName}
+                        </p>
+                      </div>
                       <h2 className="text-xs sm:text-base font-semibold text-slate-900 line-clamp-2 leading-snug">
                         <button
                           type="button"
@@ -456,6 +486,27 @@ export function RetailMallView({
               );
             })}
           </div>
+
+          {retailItems.length > visibleCount && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 18)}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-[#C2410C] rounded-xl transition-colors"
+              >
+                {isVi
+                  ? `Xem thêm sản phẩm lẻ (${retailItems.length - visibleCount} còn lại)`
+                  : `Load more items (${retailItems.length - visibleCount} remaining)`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(retailItems.length)}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+              >
+                {isVi ? `Hiển thị tất cả ${retailItems.length}` : `Show all ${retailItems.length}`}
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -693,7 +744,7 @@ export function RetailMallView({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {retailItems.map((product) => {
+            {retailItems.slice(0, visibleCount).map((product) => {
               const estResell = Number((product.retailPriceUsd * (1 + markupPct / 100)).toFixed(2));
               const estProfit = Number((estResell - product.retailPriceUsd).toFixed(2));
               return (
@@ -708,8 +759,15 @@ export function RetailMallView({
                       className="w-16 h-16 rounded-lg object-cover shrink-0 border border-slate-200"
                     />
                     <div className="min-w-0">
-                      <p className="text-[11px] text-slate-500 truncate">{product.supplierName}</p>
-                      <h3 className="text-sm font-semibold text-slate-900 line-clamp-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <CompanyLogoBadge
+                          supplierId={product.supplierId}
+                          companyName={product.supplierName}
+                          size="xs"
+                        />
+                        <p className="text-[11px] text-slate-500 truncate">{product.supplierName}</p>
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900 line-clamp-2 mt-0.5">
                         {product.title}
                       </h3>
                     </div>
@@ -746,6 +804,20 @@ export function RetailMallView({
               );
             })}
           </div>
+
+          {retailItems.length > visibleCount && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 18)}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-[#C2410C] rounded-xl transition-colors"
+              >
+                {isVi
+                  ? `Xem thêm sản phẩm (${retailItems.length - visibleCount} còn lại)`
+                  : `Load more products (${retailItems.length - visibleCount} remaining)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

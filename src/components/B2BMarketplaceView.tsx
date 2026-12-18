@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Banknote,
@@ -20,6 +21,7 @@ import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../type
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { HERO_IMAGE } from '../data/seedCatalog';
 import { SafeImage } from './SafeImage';
+import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { matchesGlobalQuery } from '../lib/globalSearch';
 
 interface B2BMarketplaceViewProps {
@@ -91,6 +93,11 @@ export function B2BMarketplaceView({
   onOpenFreight,
 }: B2BMarketplaceViewProps) {
   const isVi = lang === 'vi';
+  const [visibleCount, setVisibleCount] = useState(18);
+
+  useEffect(() => {
+    setVisibleCount(18);
+  }, [selectedCategory, oemOnly, searchQuery]);
 
   const filtered = products.filter((p) => {
     if (p.channel === 'retail') return false;
@@ -461,8 +468,26 @@ export function B2BMarketplaceView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {filtered.map((product) => {
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                {isVi
+                  ? `Đang hiển thị ${Math.min(visibleCount, filtered.length)} / ${filtered.length} sản phẩm xuất khẩu trực tiếp`
+                  : `Showing ${Math.min(visibleCount, filtered.length)} of ${filtered.length} export wholesale products`}
+              </span>
+              {filtered.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(filtered.length)}
+                  className="font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  {isVi ? `Xem tất cả (${filtered.length})` : `Show all (${filtered.length})`}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+              {filtered.slice(0, visibleCount).map((product) => {
               const isCompared = compareIds.includes(product.id);
               return (
                 <article
@@ -535,13 +560,18 @@ export function B2BMarketplaceView({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-600">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
                         <button
                           type="button"
                           onClick={() => onViewSupplier(product.supplierId)}
-                          className="font-medium text-slate-700 hover:text-[#1D4ED8] truncate max-w-[68%] text-left"
+                          className="inline-flex items-center gap-1.5 font-medium text-slate-700 hover:text-[#1D4ED8] min-w-0 max-w-[74%] text-left"
                         >
-                          {product.supplierName}
+                          <CompanyLogoBadge
+                            supplierId={product.supplierId}
+                            companyName={product.supplierName}
+                            size="xs"
+                          />
+                          <span className="truncate">{product.supplierName}</span>
                         </button>
                         <span className="font-mono-num text-slate-500 shrink-0">
                           {product.leadTimeDays} {t.daysUnit}
@@ -586,7 +616,29 @@ export function B2BMarketplaceView({
                 </article>
               );
             })}
-          </div>
+            </div>
+
+            {filtered.length > visibleCount && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 18)}
+                  className="px-5 py-2.5 text-xs font-semibold text-white vs-btn-royal rounded-xl shadow-xs"
+                >
+                  {isVi
+                    ? `Xem thêm sản phẩm (${filtered.length - visibleCount} còn lại)`
+                    : `Load more products (${filtered.length - visibleCount} remaining)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(filtered.length)}
+                  className="px-4 py-2.5 text-xs font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                >
+                  {isVi ? `Hiển thị tất cả ${filtered.length}` : `Show all ${filtered.length}`}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
 

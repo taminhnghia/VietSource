@@ -1,4 +1,5 @@
 import { ProductListing, RfqRequest, SupplierStorefront } from '../types';
+import { EXTRA_100_PRODUCTS, EXTRA_20_SUPPLIERS } from './expandedCatalog';
 
 export const HERO_IMAGE = '/src/assets/images/vietsource_thumbnail_1797505766777.jpg';
 
@@ -26,10 +27,16 @@ export const PRODUCT_IMAGES = {
   porcelain: '/src/assets/images/vn_fine_porcelain_1797561834473.jpg',
   outerwear: '/src/assets/images/vn_outerwear_apparel_1797561838659.jpg',
   steel: '/src/assets/images/vn_steel_container_1797561882819.jpg',
+  seafood: '/src/assets/images/vn_seafood_export_1797598873500.jpg',
+  dairyTea: '/src/assets/images/vn_dairy_tea_drink_1797598874820.jpg',
+  kitchen: '/src/assets/images/vn_kitchen_cabinet_1797598875125.jpg',
+  denimTowel: '/src/assets/images/vn_denim_towel_textile_1797598876612.jpg',
+  pcba: '/src/assets/images/vn_pcba_welding_cnc_1797598877966.jpg',
+  rpetCarton: '/src/assets/images/vn_rpet_carton_box_1797598878283.jpg',
 };
 
 // =========================================================================
-// 30 DOANH NGHIỆP & NHÀ MÁY XUẤT KHẨU THỰC TẾ HÀNG ĐẦU VIỆT NAM
+// 50 DOANH NGHIỆP & NHÀ MÁY XUẤT KHẨU THỰC TẾ HÀNG ĐẦU VIỆT NAM
 // =========================================================================
 export const DEMO_SUPPLIERS: SupplierStorefront[] = [
   // --- 1. NÔNG SẢN & CÀ PHÊ (6 Công ty) ---
@@ -162,7 +169,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'gold_exporter',
     description:
       'Hệ sinh thái chế biến nông sản xuất khẩu với 3 tổ hợp nhà máy lớn tại Ninh Bình, Gia Lai và Sơn La chuyên chanh leo cô đặc, dứa, xoài cấp đông IQF và rau củ đóng hộp xuất EU/Mỹ/Nhật.',
-    coverImage: PRODUCT_IMAGES.cashew,
+    coverImage: PRODUCT_IMAGES.dairyTea,
     isDemo: true,
   },
 
@@ -208,7 +215,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'gold_exporter',
     description:
       'Nhà sản xuất vật liệu nội thất, tủ bếp module và ván gỗ công nghiệp lớn nhất Đông Nam Á với hơn 1.300 mã màu đạt chuẩn phát thải xanh GREENGUARD và EPA Mỹ.',
-    coverImage: PRODUCT_IMAGES.furniture,
+    coverImage: PRODUCT_IMAGES.kitchen,
     isDemo: true,
   },
   {
@@ -230,7 +237,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'verified_factory',
     description:
       'Chuyên sản xuất đồ gỗ nội thất dự án khách sạn, sàn gỗ kỹ thuật và tủ bếp xuất khẩu container FCL sang Hoa Kỳ, Châu Âu và Úc với quy trình kiểm soát độ ẩm gỗ chuẩn quốc tế.',
-    coverImage: PRODUCT_IMAGES.furniture,
+    coverImage: PRODUCT_IMAGES.kitchen,
     isDemo: true,
   },
   {
@@ -290,7 +297,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     certifications: ['OEKO-TEX 100', 'WRAP Gold', 'SA 8000', 'ISO 9001', 'BSCI'],
     oemOdm: true,
     retailEnabled: true,
-    yearEstablished: 1946,
+    yearEstablished: 1950,
     employeeRange: '7.000–12.000 nhân sự',
     annualExportUsd: '$160M – $220M',
     responseRatePct: 98,
@@ -656,7 +663,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'gold_exporter',
     description:
       'Chuyên sản xuất thùng carton sóng 3–5–7 lớp chống ẩm đường biển, hộp giấy in Offset cao cấp cho ngành thực phẩm, điện tử và đồ gỗ xuất khẩu chuẩn FSC.',
-    coverImage: PRODUCT_IMAGES.packaging,
+    coverImage: PRODUCT_IMAGES.rpetCarton,
     isDemo: true,
   },
   {
@@ -678,7 +685,7 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'verified_factory',
     description:
       'Nhà máy in ống đồng và bao bì màng ghép phức hợp túi van cà phê, bao bì thực phẩm hút chân không và nhãn mác OEM chuẩn an toàn thực phẩm BRCGS.',
-    coverImage: PRODUCT_IMAGES.packaging,
+    coverImage: PRODUCT_IMAGES.rpetCarton,
     isDemo: true,
   },
   {
@@ -700,13 +707,14 @@ export const DEMO_SUPPLIERS: SupplierStorefront[] = [
     tier: 'gold_exporter',
     description:
       'Tập đoàn khai thác cảng nước sâu Gemalink và dịch vụ logistics trọn gói hàng đầu Việt Nam: gom hàng LCL, đóng gói xuất khẩu, kho lạnh bảo quản nông sản và vận tải biển quốc tế.',
-    coverImage: PRODUCT_IMAGES.packaging,
+    coverImage: PRODUCT_IMAGES.steel,
     isDemo: true,
   },
+  ...EXTRA_20_SUPPLIERS,
 ];
 
 // =========================================================================
-// 14 SẢN PHẨM XUẤT KHẨU CHỦ LỰC VIỆT NAM (ẢNH THẬT TƯƠNG ỨNG TỪNG NGÀNH)
+// 114 SẢN PHẨM XUẤT KHẨU CHỦ LỰC VIỆT NAM (ẢNH THẬT TƯƠNG ỨNG TỪNG NGÀNH)
 // =========================================================================
 export const DEMO_PRODUCTS: ProductListing[] = [
   {
@@ -1199,6 +1207,7 @@ export const DEMO_PRODUCTS: ProductListing[] = [
     featured: true,
     isDemo: true,
   },
+  ...EXTRA_100_PRODUCTS,
 ];
 
 // =========================================================================

@@ -41,6 +41,7 @@ import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { ProformaInvoiceModal } from './components/ProformaInvoiceModal';
 import type { WikiActionTarget } from './components/WikiGuideView';
+import { APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
 
 // True Route & Modal Code-Splitting (Lazy Loading) for Instant First Paint
 const RetailMallView = lazy(() =>
@@ -711,13 +712,22 @@ export default function App() {
               className="w-10 h-10 rounded-xl object-contain border border-slate-200/90 bg-white p-0.5 shadow-[0_1px_4px_rgba(15,41,74,0.06)] shrink-0"
             />
             <div>
-              <span className="text-sm font-bold text-[#0F294A]">
-                Viet<span className="text-[#1D4ED8]">Source</span> Global
-              </span>{' '}
-              ·{' '}
-              {isVi
-                ? 'Sàn xuất khẩu bán sỉ & kênh mua lẻ VietExpress Việt Nam · Hiệp định EVFTA / CPTPP'
-                : 'Vietnam Export B2B Marketplace & VietExpress Retail · EVFTA / CPTPP Trade Hub'}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-[#0F294A]">
+                  Viet<span className="text-[#1D4ED8]">Source</span> Global
+                </span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold font-mono-num text-[#0F294A]">
+                  {isVi ? `Phiên bản ${APP_VERSION}` : `Version ${APP_VERSION}`}
+                </span>
+                <span className="text-[11px] text-slate-400 font-mono-num">
+                  · {APP_RELEASE_DATE}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {isVi
+                  ? 'Sàn xuất khẩu bán sỉ & kênh mua lẻ VietExpress Việt Nam · Hiệp định EVFTA / CPTPP'
+                  : 'Vietnam Export B2B Marketplace & VietExpress Retail · EVFTA / CPTPP Trade Hub'}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4 sm:gap-5">
