@@ -1228,18 +1228,20 @@ export function SuppliersDirectoryView({
   });
 
   return (
-    <div className="space-y-6 sm:space-y-7">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <section className="space-y-1.5 max-w-2xl">
+    <div className="space-y-5 sm:space-y-7">
+      <div className="space-y-4">
+        <section className="space-y-1.5 max-w-3xl">
           <p className="text-xs font-semibold text-[#1D4ED8]">
             {isVi ? 'Hệ sinh thái kết nối nhà máy, logistics LCL & truy xuất QR' : 'Verified Vietnam Supply Chain, LCL & Traceability Hub'}
           </p>
-          <h1 className="text-xl sm:text-3xl font-bold text-[#0F294A]">{t.suppliersHeroTitle}</h1>
+          <h1 className="text-xl sm:text-3xl font-bold text-[#0F294A] leading-tight">
+            {t.suppliersHeroTitle}
+          </h1>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{t.suppliersHeroSub}</p>
         </section>
 
-        {/* 6-Tab Trade Connection Hub Switcher */}
-        <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl overflow-x-auto shrink-0 shadow-xs">
+        {/* Full-Width Horizontal Trade Connection Hub Switcher */}
+        <div className="flex items-center gap-1 p-1.5 bg-white border border-slate-200 rounded-2xl overflow-x-auto max-w-full shadow-xs">
           <button
             type="button"
             onClick={() => setSubTab('directory')}

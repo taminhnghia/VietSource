@@ -278,7 +278,7 @@ export function GlobalSearchBar({
   const hasQuery = query.trim().length > 0;
 
   return (
-    <div ref={containerRef} className="relative flex-1 max-w-2xl">
+    <div ref={containerRef} className="relative flex-1 min-w-[240px] sm:min-w-[300px] max-w-xl">
       <div className="relative flex items-center">
         <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
         <input
@@ -297,10 +297,10 @@ export function GlobalSearchBar({
           onKeyDown={handleInputKeyDown}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="w-full pl-9 pr-20 py-1.5 sm:py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C2410C] transition-colors"
+          className="w-full pl-9 pr-16 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] transition-colors"
         />
-        <div className="absolute right-2 flex items-center gap-1.5">
-          {hasQuery ? (
+        <div className="absolute right-1.5 flex items-center gap-1">
+          {hasQuery && (
             <button
               type="button"
               onClick={() => {
@@ -313,10 +313,6 @@ export function GlobalSearchBar({
             >
               <X className="w-3.5 h-3.5" />
             </button>
-          ) : (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono-num text-slate-400 bg-white border border-slate-200 rounded">
-              Ctrl K
-            </kbd>
           )}
           <button
             type="button"
@@ -330,7 +326,7 @@ export function GlobalSearchBar({
                 setOpen(true);
               }
             }}
-            className="px-2 py-1 text-[11px] font-semibold text-white bg-slate-900 rounded hover:bg-[#C2410C] transition-colors whitespace-nowrap"
+            className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1D4ED8] transition-colors whitespace-nowrap"
           >
             {isVi ? 'Tìm' : 'Go'}
           </button>

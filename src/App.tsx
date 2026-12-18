@@ -361,7 +361,7 @@ export default function App() {
 
       {/* Compact Utility & Global Search Bar */}
       <div className="bg-white border-b border-slate-200/80">
-        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <GlobalSearchBar
             query={searchQuery}
             onQueryChange={setSearchQuery}
@@ -398,8 +398,8 @@ export default function App() {
             }}
           />
 
-          <div className="flex items-center justify-between md:justify-end gap-2 sm:gap-3 overflow-x-auto">
-            <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-between lg:justify-end gap-2 sm:gap-2.5 flex-wrap">
+            <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-slate-50 border border-slate-200/80 rounded-lg">
               <div className="inline-flex items-center gap-1 text-xs text-slate-600">
                 <Globe className="w-3.5 h-3.5 text-slate-400" />
                 <select
@@ -416,31 +416,13 @@ export default function App() {
                 </select>
               </div>
 
-              <span aria-hidden="true" className="text-slate-300">/</span>
-
-              {/* Instant 1-Tap Popular Currencies (VND · USD · EUR) + Full Dropdown */}
-              <div className="hidden lg:inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg text-[11px]">
-                {(['VND', 'USD', 'EUR'] as CurrencyCode[]).map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => setCurrency(code)}
-                    className={`px-1.5 py-0.5 rounded font-mono-num font-semibold transition-colors ${
-                      currency === code
-                        ? 'bg-[#1D4ED8] text-white'
-                        : 'text-slate-600 hover:text-[#0F294A]'
-                    }`}
-                  >
-                    {code}
-                  </button>
-                ))}
-              </div>
+              <span aria-hidden="true" className="text-slate-300">|</span>
 
               <select
                 aria-label={isVi ? 'Tiền tệ' : 'Currency'}
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="bg-transparent text-xs font-mono-num font-semibold text-slate-800 focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-mono-num font-semibold text-[#1D4ED8] focus:outline-none cursor-pointer"
               >
                 {CURRENCY_LIST.map((code) => (
                   <option key={code} value={code}>
@@ -450,15 +432,15 @@ export default function App() {
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#0F294A] bg-[#F8FBFF] border border-[#DCE7F7] rounded-lg hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0F294A] bg-[#F8FBFF] border border-[#DCE7F7] rounded-lg hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
                 title={isVi ? 'Mở Bảng Lệnh Nhanh (Ctrl + K)' : 'Open Quick Command Palette (Ctrl + K)'}
               >
                 <Command className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                <span className="hidden sm:inline">{isVi ? 'Lệnh nhanh' : 'Quick Cmd'}</span>
+                <span className="hidden xl:inline">{isVi ? 'Lệnh nhanh' : 'Cmd'}</span>
                 <kbd className="text-[10px] font-mono-num text-[#1D4ED8] bg-white px-1 rounded border border-[#BFDBFE]">
                   ⌘K
                 </kbd>
@@ -481,33 +463,33 @@ export default function App() {
                   setActivePage('wiki');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                   activePage === 'wiki'
                     ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
                     : 'text-[#0F294A] bg-white border-slate-200 hover:border-[#93C5FD] hover:text-[#1D4ED8]'
                 }`}
               >
                 <BookOpen className={`w-3.5 h-3.5 ${activePage === 'wiki' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
-                <span>{isVi ? 'Wiki Hướng dẫn' : 'User Wiki'}</span>
+                <span className="hidden sm:inline">{isVi ? 'Wiki' : 'Wiki'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSampleHubOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors whitespace-nowrap"
               >
                 <PackageCheck className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                <span className="hidden sm:inline">{isVi ? 'Khay mẫu' : 'Samples'}</span>
+                <span className="hidden sm:inline">{isVi ? 'Mẫu' : 'Samples'}</span>
                 <span>({sampleBasket.length})</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1E3A5F] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1E3A5F] transition-colors whitespace-nowrap"
               >
                 <ShoppingBag className="w-3.5 h-3.5 text-sky-300" />
-                <span className="hidden sm:inline">{isVi ? 'Giỏ lẻ' : 'VietExpress'}</span>
+                <span className="hidden sm:inline">{isVi ? 'Giỏ lẻ' : 'Bag'}</span>
                 <span>({totalBagCount})</span>
               </button>
             </div>
