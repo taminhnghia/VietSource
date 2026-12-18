@@ -206,15 +206,25 @@ export function VietnamLogisticsMap({
     return estimateInlandLogistics(from, { lat: activePort.lat, lng: activePort.lng });
   }, [activeSupplier, activePort, supplierCoordsMap]);
 
+  const destroyLeafletMap = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      map.stop();
+      map.off();
+      map.remove();
+    } catch {
+      // ignore if DOM already detached
+    }
+    mapRef.current = null;
+    baseTileLayersRef.current = [];
+    layerGroupRef.current = null;
+  };
+
   // Initialize Leaflet only when not in Vector mode
   useEffect(() => {
     if (basemap === 'vector') {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        baseTileLayersRef.current = [];
-        layerGroupRef.current = null;
-      }
+      destroyLeafletMap();
       return;
     }
 
@@ -228,6 +238,10 @@ export function VietnamLogisticsMap({
         scrollWheelZoom: false,
         attributionControl: true,
         zoomControl: true,
+        // Disable CSS zoom transitions to prevent Leaflet _onZoomTransitionEnd _leaflet_pos crash on React unmount/re-render
+        zoomAnimation: false,
+        markerZoomAnimation: false,
+        fadeAnimation: true,
       });
 
       mapRef.current = map;
@@ -238,7 +252,9 @@ export function VietnamLogisticsMap({
 
     const fixSize = () => {
       try {
-        map.invalidateSize({ animate: false });
+        if (mapRef.current && mapRef.current.getContainer()?.isConnected) {
+          mapRef.current.invalidateSize({ animate: false });
+        }
       } catch {
         // ignore unmounted map
       }
@@ -258,12 +274,7 @@ export function VietnamLogisticsMap({
   // Cleanup Leaflet on unmount
   useEffect(() => {
     return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        baseTileLayersRef.current = [];
-        layerGroupRef.current = null;
-      }
+      destroyLeafletMap();
     };
   }, []);
 
@@ -456,7 +467,14 @@ export function VietnamLogisticsMap({
         [from.lat, from.lng],
         [activePort.lat, activePort.lng],
       ]);
-      map.fitBounds(bounds.pad(0.55), { maxZoom: 10, animate: true });
+      if (map.getContainer()?.isConnected) {
+        try {
+          map.stop();
+          map.fitBounds(bounds.pad(0.55), { maxZoom: 10, animate: false });
+        } catch {
+          // ignore if map detached mid-update
+        }
+      }
     }
   }, [
     basemap,
@@ -475,22 +493,47 @@ export function VietnamLogisticsMap({
     setRegionFilter('all');
     setCategoryFilter('all');
     setMapSearch('');
-    if (mapRef.current) {
-      mapRef.current.setView([15.8, 106.9], 6, { animate: true });
+    const map = mapRef.current;
+    if (map && map.getContainer()?.isConnected) {
+      try {
+        map.stop();
+        map.setView([15.8, 106.9], 6, { animate: false });
+      } catch {
+        // ignore
+      }
     }
   };
 
   const handleZoomToFactory = () => {
-    if (!activeSupplier || !mapRef.current) return;
-    if (basemap === 'vector') setBasemap('satellite_hybrid');
+    if (!activeSupplier) return;
+    if (basemap === 'vector') {
+      setBasemap('satellite_hybrid');
+      return;
+    }
+    const map = mapRef.current;
+    if (!map || !map.getContainer()?.isConnected) return;
     const pos = supplierCoordsMap[activeSupplier.id] || resolveProvinceCoords(activeSupplier.province);
-    mapRef.current.flyTo([pos.lat, pos.lng], 14, { duration: 0.9 });
+    try {
+      map.stop();
+      map.setView([pos.lat, pos.lng], 14, { animate: false });
+    } catch {
+      // ignore
+    }
   };
 
   const handleZoomToPort = () => {
-    if (!mapRef.current) return;
-    if (basemap === 'vector') setBasemap('satellite_hybrid');
-    mapRef.current.flyTo([activePort.lat, activePort.lng], 14, { duration: 0.9 });
+    if (basemap === 'vector') {
+      setBasemap('satellite_hybrid');
+      return;
+    }
+    const map = mapRef.current;
+    if (!map || !map.getContainer()?.isConnected) return;
+    try {
+      map.stop();
+      map.setView([activePort.lat, activePort.lng], 14, { animate: false });
+    } catch {
+      // ignore
+    }
   };
 
   const activeFromSvg = activeSupplier
