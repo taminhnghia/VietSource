@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Banknote, BellRing, CheckCircle2, FileSignature, FileText, Gavel, Plane, Plus, Radar, Scale, Send, Sparkles } from 'lucide-react';
+import { Banknote, BellRing, Calculator, CheckCircle2, FileSignature, FileText, Gavel, Plane, Plus, Radar, Scale, Send, Sparkles, TrendingUp } from 'lucide-react';
 import {
   CurrencyCode,
   EscrowOrder,
@@ -29,8 +29,18 @@ import { HsTariffRadar } from './HsTariffRadar';
 import { InvoiceFactoringHub } from './InvoiceFactoringHub';
 import { BlanketContractHub } from './BlanketContractHub';
 import { MultimodalFreightHub } from './MultimodalFreightHub';
+import { MarketPulseHub } from './MarketPulseHub';
+import { LandedCostCalculatorHub } from './LandedCostCalculatorHub';
 
-export type RfqSubView = 'rfq' | 'auction' | 'hs_radar' | 'factoring' | 'blanket_po' | 'multimodal';
+export type RfqSubView =
+  | 'rfq'
+  | 'auction'
+  | 'hs_radar'
+  | 'market_pulse'
+  | 'landed_cost'
+  | 'factoring'
+  | 'blanket_po'
+  | 'multimodal';
 
 interface RfqMarketplaceViewProps {
   rfqs: RfqRequest[];
@@ -45,6 +55,7 @@ interface RfqMarketplaceViewProps {
   focusRfqId?: string | null;
   requestedSubView?: RfqSubView;
   onClearFocusRfq?: () => void;
+  onAddToSourcingBoard?: (product: ProductListing, qty: number, targetUsd: number, note: string) => void;
   onRefreshCatalog: () => Promise<void>;
   onOrderCreated: (msg: string) => void;
 }
@@ -71,6 +82,7 @@ export function RfqMarketplaceView({
   focusRfqId = null,
   requestedSubView,
   onClearFocusRfq,
+  onAddToSourcingBoard,
   onRefreshCatalog,
   onOrderCreated,
 }: RfqMarketplaceViewProps) {
@@ -451,6 +463,32 @@ export function RfqMarketplaceView({
           <Plane className={`w-3.5 h-3.5 ${activeSubView === 'multimodal' ? 'text-sky-200' : 'text-[#0284C7]'}`} />
           {isVi ? 'Cước Đa Phương thức & BH' : 'Freight & 110% Insurance'}
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('market_pulse')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'market_pulse'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <TrendingUp className={`w-3.5 h-3.5 ${activeSubView === 'market_pulse' ? 'text-sky-200' : 'text-emerald-600'}`} />
+          {isVi ? 'Bản tin Giá & Mùa vụ' : 'Market Pulse'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubView('landed_cost')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'landed_cost'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Calculator className={`w-3.5 h-3.5 ${activeSubView === 'landed_cost' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
+          {isVi ? 'Giá vốn Về kho & Lãi' : 'Landed Cost'}
+        </button>
       </div>
 
       {activeSubView === 'auction' ? (
@@ -492,6 +530,34 @@ export function RfqMarketplaceView({
           lang={lang}
           currency={currency}
           onStartRfqWithRoute={(preset) => {
+            setTitle(preset.title);
+            setCategory(preset.category);
+            setDestinationPort(preset.destinationPort);
+            setDetails(preset.details);
+            setActiveSubView('rfq');
+            setShowPostForm(true);
+          }}
+        />
+      ) : activeSubView === 'market_pulse' ? (
+        <MarketPulseHub
+          lang={lang}
+          currency={currency}
+          onStartRfq={(preset) => {
+            setTitle(preset.title);
+            setCategory(preset.category);
+            setDestinationPort(preset.destinationPort);
+            setDetails(preset.details);
+            setActiveSubView('rfq');
+            setShowPostForm(true);
+          }}
+        />
+      ) : activeSubView === 'landed_cost' ? (
+        <LandedCostCalculatorHub
+          products={products}
+          lang={lang}
+          currency={currency}
+          onAddToSourcingBoard={onAddToSourcingBoard}
+          onStartRfq={(preset) => {
             setTitle(preset.title);
             setCategory(preset.category);
             setDestinationPort(preset.destinationPort);

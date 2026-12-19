@@ -18,6 +18,7 @@ import {
   Palette,
   Printer,
   QrCode,
+  Scale,
   ShieldCheck,
   Ship,
   ShoppingBag,
@@ -67,9 +68,13 @@ import { ComplianceVaultHub } from './ComplianceVaultHub';
 import { ExportReadinessCard } from './ExportReadinessCard';
 import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { resolveCompanyBrand } from '../lib/companyLogos';
+import { FactoryAuditMatrixHub } from './FactoryAuditMatrixHub';
+import { ExportDocsGeneratorHub } from './ExportDocsGeneratorHub';
 
 export type SuppliersSubTab =
   | 'directory'
+  | 'factory_matrix'
+  | 'export_docs'
   | 'oem_studio'
   | 'container_3d'
   | 'compliance'
@@ -1280,6 +1285,26 @@ export function SuppliersDirectoryView({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('factory_matrix')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'factory_matrix' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            <Scale className="w-3.5 h-3.5" />
+            {isVi ? 'So sánh nhà máy' : 'Factory Matrix'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('export_docs')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'export_docs' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            <FileCheck2 className="w-3.5 h-3.5" />
+            {isVi ? 'Tạo Chứng từ XNK' : 'Export Docs'}
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('oem_studio')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
               subTab === 'oem_studio' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
@@ -1372,6 +1397,24 @@ export function SuppliersDirectoryView({
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice.text}</span>
         </div>
+      )}
+
+      {subTab === 'factory_matrix' && (
+        <FactoryAuditMatrixHub
+          suppliers={suppliers}
+          products={products}
+          lang={lang}
+          onSelectSupplier={(id) => onSelectSupplier(id)}
+        />
+      )}
+
+      {subTab === 'export_docs' && (
+        <ExportDocsGeneratorHub
+          suppliers={suppliers}
+          products={products}
+          lang={lang}
+          currency={currency}
+        />
       )}
 
       {subTab === 'oem_studio' && (

@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Banknote,
+  BookmarkPlus,
   Box,
+  Calculator,
   Check,
   Container,
   Eye,
+  FileCheck2,
   FileSignature,
   PackageCheck,
   Palette,
@@ -15,6 +18,7 @@ import {
   Scale,
   ShieldCheck,
   SlidersHorizontal,
+  TrendingUp,
   Truck,
 } from 'lucide-react';
 import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../types';
@@ -52,6 +56,11 @@ interface B2BMarketplaceViewProps {
   onOpenCompliance?: () => void;
   onOpenBlanketPo?: () => void;
   onOpenFreight?: () => void;
+  onOpenMarketPulse?: () => void;
+  onOpenLandedCost?: () => void;
+  onOpenExportDocs?: () => void;
+  onOpenFactoryMatrix?: () => void;
+  onSaveToSourcingBoard?: (product: ProductListing) => void;
 }
 
 const CATEGORIES: ProductCategory[] = [
@@ -91,6 +100,11 @@ export function B2BMarketplaceView({
   onOpenCompliance,
   onOpenBlanketPo,
   onOpenFreight,
+  onOpenMarketPulse,
+  onOpenLandedCost,
+  onOpenExportDocs,
+  onOpenFactoryMatrix,
+  onSaveToSourcingBoard,
 }: B2BMarketplaceViewProps) {
   const isVi = lang === 'vi';
   const [visibleCount, setVisibleCount] = useState(18);
@@ -405,6 +419,77 @@ export function B2BMarketplaceView({
             <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
           </button>
         </div>
+
+        {/* 4-Column Market Intelligence & Docs Suite */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={onOpenMarketPulse}
+            className="text-left bg-white hover:bg-[#F8FBFF] border border-slate-200 hover:border-emerald-300 rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-emerald-700 inline-flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">{isVi ? 'Bản tin Giá & Mùa vụ VN' : 'Market Pulse & Seasons'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'Chỉ số cà phê, điều, gạo, cước 40HC' : 'Weekly FOB index & harvest map'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenLandedCost}
+            className="text-left bg-white hover:bg-[#F8FBFF] border border-slate-200 hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Calculator className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="truncate">{isVi ? 'Tính Giá vốn Về kho & Lãi' : 'Landed Cost & Margin'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'FOB + Cước + BH + Thuế FTA' : 'Exact unit cost & net profit %'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenExportDocs}
+            className="text-left bg-white hover:bg-[#F8FBFF] border border-slate-200 hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <FileCheck2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                <span className="truncate">{isVi ? 'Tạo Bộ Chứng từ XNK PDF' : 'Export Docs Generator'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'Hợp đồng · Hóa đơn · Đóng gói · C/O' : 'Contract · Invoice · Packing · C/O'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenFactoryMatrix}
+            className="text-left bg-white hover:bg-[#F8FBFF] border border-slate-200 hover:border-[#93C5FD] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-all group"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0F294A] group-hover:text-[#1D4ED8] inline-flex items-center gap-1.5">
+                <Scale className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="truncate">{isVi ? 'So sánh 2–4 Nhà máy VN' : 'Factory Audit Matrix'}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {isVi ? 'Khoảng cách cảng · OTD · Chứng chỉ' : 'Port km · OTD · Certs side-by-side'}
+              </p>
+            </div>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#1D4ED8] shrink-0" />
+          </button>
+        </div>
       </section>
 
       {/* Section 2: Category Filters & Featured Vietnam Export Wholesale Catalog */}
@@ -596,6 +681,16 @@ export function B2BMarketplaceView({
                           >
                             <PackageCheck className="w-3.5 h-3.5" />
                             <span className="hidden xl:inline">{isVi ? 'Mẫu' : 'Sample'}</span>
+                          </button>
+                        )}
+                        {onSaveToSourcingBoard && (
+                          <button
+                            type="button"
+                            onClick={() => onSaveToSourcingBoard(product)}
+                            title={isVi ? 'Lưu vào Bảng Tuyển chọn Nguồn hàng' : 'Save to Sourcing Board'}
+                            className="inline-flex items-center justify-center p-2 text-slate-600 bg-white border border-slate-200 hover:border-[#1D4ED8] hover:text-[#1D4ED8] rounded-lg transition-colors shrink-0"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button

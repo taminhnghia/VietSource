@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { BookOpen, Command, Globe, PackageCheck, ShoppingBag } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Command, Globe, PackageCheck, ShoppingBag } from 'lucide-react';
 import {
   ActivePage,
   CurrencyCode,
@@ -40,6 +40,7 @@ import { PageSkeleton } from './components/PageSkeleton';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { ProformaInvoiceModal } from './components/ProformaInvoiceModal';
+import { TradeUtilitiesDrawer, type SourcingBoardItem } from './components/TradeUtilitiesDrawer';
 import type { WikiActionTarget } from './components/WikiGuideView';
 import { APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
 
@@ -103,15 +104,25 @@ export default function App() {
   // Selected Product PDP / Supplier Storefront / Comparison / Retail Bag
   const [selectedProduct, setSelectedProduct] = useState<ProductListing | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
-  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
+  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'factory_matrix' | 'export_docs' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
   const [retailSubTab, setRetailSubTab] = useState<'direct' | 'group_buy' | 'dropship' | 'bonded'>('direct');
-  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
+  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'market_pulse' | 'landed_cost' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
   const [focusRfqId, setFocusRfqId] = useState<string | null>(null);
   const [compareItems, setCompareItems] = useState<ProductListing[]>([]);
   const [retailCart, setRetailCart] = useState<RetailCartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [sampleBasket, setSampleBasket] = useState<SampleBasketItem[]>([]);
   const [sampleHubOpen, setSampleHubOpen] = useState(false);
+  const [utilitiesOpen, setUtilitiesOpen] = useState(false);
+  const [utilitiesTab, setUtilitiesTab] = useState<'converter' | 'board'>('converter');
+  const [sourcingBoard, setSourcingBoard] = useState<SourcingBoardItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('vs_sourcing_board_v1');
+      return raw ? (JSON.parse(raw) as SourcingBoardItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [brandKitOpen, setBrandKitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState<ProductListing | null>(null);
@@ -289,6 +300,84 @@ export default function App() {
         i.product.id === productId ? { ...i, courier, airFreightUsd } : i,
       ),
     );
+  };
+
+  const handleAddToSourcingBoard = (
+    product: ProductListing,
+    qty?: number,
+    targetUsd?: number,
+    note?: string,
+  ) => {
+    setSourcingBoard((prev) => {
+      const exists = prev.find((i) => i.productId === product.id);
+      const next = exists
+        ? prev.map((i) =>
+            i.productId === product.id
+              ? {
+                  ...i,
+                  qty: qty ?? i.qty,
+                  targetPriceUsd: targetUsd ?? i.targetPriceUsd,
+                  note: note ?? i.note,
+                }
+              : i,
+          )
+        : [
+            ...prev,
+            {
+              productId: product.id,
+              title: product.title,
+              supplierName: product.supplierName,
+              supplierProvince: product.supplierProvince,
+              imageUrl: product.imageUrl,
+              unit: product.unit,
+              hsCode: product.hsCode,
+              qty: qty ?? product.moq,
+              targetPriceUsd: targetUsd ?? product.tier1PriceUsd,
+              note: note ?? '',
+            },
+          ];
+      try {
+        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+    setUtilitiesTab('board');
+    setUtilitiesOpen(true);
+  };
+
+  const handleUpdateBoardItem = (productId: string, patch: Partial<SourcingBoardItem>) => {
+    setSourcingBoard((prev) => {
+      const next = prev.map((i) => (i.productId === productId ? { ...i, ...patch } : i));
+      try {
+        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveBoardItem = (productId: string) => {
+    setSourcingBoard((prev) => {
+      const next = prev.filter((i) => i.productId !== productId);
+      try {
+        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleClearBoard = () => {
+    setSourcingBoard([]);
+    try {
+      localStorage.removeItem('vs_sourcing_board_v1');
+    } catch {
+      // ignore quota errors
+    }
   };
 
   const handleOrderCreated = async (msg: string) => {
@@ -476,6 +565,22 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => {
+                  setUtilitiesTab('converter');
+                  setUtilitiesOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#0F294A] bg-white border border-slate-200 rounded-lg hover:border-[#93C5FD] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+                title={isVi ? 'Quy đổi đơn vị XNK & Bảng Tuyển chọn nguồn hàng' : 'Trade Unit Converter & Sourcing Board'}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                <span className="hidden sm:inline">{isVi ? 'Tiện ích' : 'Tools'}</span>
+                {sourcingBoard.length > 0 && (
+                  <span className="text-[11px] font-mono-num text-[#1D4ED8]">({sourcingBoard.length})</span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSampleHubOpen(true)}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] transition-colors whitespace-nowrap"
               >
@@ -585,6 +690,25 @@ export default function App() {
                 setRfqSubView('multimodal');
                 setActivePage('rfq');
               }}
+              onOpenMarketPulse={() => {
+                setRfqSubView('market_pulse');
+                setActivePage('rfq');
+              }}
+              onOpenLandedCost={() => {
+                setRfqSubView('landed_cost');
+                setActivePage('rfq');
+              }}
+              onOpenExportDocs={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('export_docs');
+                setActivePage('suppliers');
+              }}
+              onOpenFactoryMatrix={() => {
+                setSelectedSupplierId(null);
+                setSuppliersSubTab('factory_matrix');
+                setActivePage('suppliers');
+              }}
+              onSaveToSourcingBoard={(p) => handleAddToSourcingBoard(p)}
             />
           )}
 
@@ -660,6 +784,7 @@ export default function App() {
               focusRfqId={focusRfqId}
               requestedSubView={rfqSubView}
               onClearFocusRfq={() => setFocusRfqId(null)}
+              onAddToSourcingBoard={handleAddToSourcingBoard}
               onRefreshCatalog={refreshAll}
               onOrderCreated={handleOrderCreated}
             />
@@ -884,6 +1009,18 @@ export default function App() {
           onClose={() => setProformaTarget(null)}
         />
       )}
+
+      <TradeUtilitiesDrawer
+        open={utilitiesOpen}
+        initialTab={utilitiesTab}
+        lang={lang}
+        currency={currency}
+        boardItems={sourcingBoard}
+        onClose={() => setUtilitiesOpen(false)}
+        onUpdateBoardItem={handleUpdateBoardItem}
+        onRemoveBoardItem={handleRemoveBoardItem}
+        onClearBoard={handleClearBoard}
+      />
 
       <OfflineIndicator lang={lang} />
 

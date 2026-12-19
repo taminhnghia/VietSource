@@ -83,6 +83,8 @@ import { ExportDocsVaultModal } from './ExportDocsVaultModal';
 import { TradeChatDrawer } from './TradeChatDrawer';
 import { ExportAnalyticsPanel } from './ExportAnalyticsPanel';
 import { QuickStorefrontStudio } from './QuickStorefrontStudio';
+import { OrderProductionTimeline } from './OrderProductionTimeline';
+import { SupplierProSuite } from './SupplierProSuite';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS } from '../data/seedCatalog';
 
 interface WorkspaceConsoleProps {
@@ -1131,6 +1133,8 @@ export function WorkspaceConsole({
                           </div>
                         </div>
 
+                        <OrderProductionTimeline order={order} lang={lang} />
+
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
@@ -1512,6 +1516,18 @@ export function WorkspaceConsole({
                 setToast({ ok: true, text: msg });
                 await onRefreshAll();
               }}
+            />
+
+            {/* 8-in-1 Supplier Operations & Growth Suite */}
+            <SupplierProSuite
+              mySuppliers={mySuppliers}
+              myProducts={myProducts}
+              allSuppliers={allSuppliers}
+              allProducts={allProducts}
+              orders={mySupplierOrders.length > 0 ? mySupplierOrders : allOrders}
+              inquiries={mySupplierInquiries}
+              lang={lang}
+              currency={currency}
             />
 
             {showNewSupplier && (
@@ -2101,6 +2117,8 @@ export function WorkspaceConsole({
                                 </div>
                               </div>
                             </div>
+
+                            <OrderProductionTimeline order={ord} lang={lang} />
 
                             <div className="flex flex-wrap items-center gap-2">
                               <button
