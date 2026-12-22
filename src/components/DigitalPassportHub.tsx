@@ -502,6 +502,55 @@ export function DigitalPassportHub({
           </div>
         )}
       </div>
+
+      {/* V4.7 Vietnam Factory Passport — Verification Evidence Tiers */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="space-y-1">
+          <h3 className="text-base font-bold text-[#0F294A]">
+            {isVi ? 'Hộ chiếu Năng lực Nhà máy Việt Nam (3 cấp độ bằng chứng)' : 'Vietnam Factory Passport (3 Verification Tiers)'}
+          </h3>
+          <p className="text-xs text-slate-600">
+            {isVi
+              ? 'Phân định minh bạch thông tin tự khai báo, sàn rà soát và kiểm định độc lập (SGS/Intertek/BV/TÜV). Tuyệt đối không tự gắn nhãn xác minh ảo.'
+              : 'Clearly separates self-declared, platform-reviewed, and independently verified evidence. Never fabricates audit badges.'}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div className="font-bold text-[#0F294A]">{isVi ? '1. Tự khai báo (Self-Declared)' : '1. Self-Declared'}</div>
+            <p className="text-slate-600">
+              {isVi
+                ? 'Hồ sơ nhà máy tự cập nhật trong Onboarding Wizard (dây chuyền, công suất tháng, máy móc, danh mục).'
+                : 'Factory-submitted data from Onboarding Wizard (lines, monthly capacity, machinery, catalog).'}
+            </p>
+            <div className="font-mono-num text-[#0F294A] font-semibold pt-1">
+              {suppliers.filter((s) => s.status === 'pending_verification' || s.isDemo).length} {isVi ? 'hồ sơ' : 'profiles'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
+            <div className="font-bold text-[#0F294A]">{isVi ? '2. Sàn rà soát (Platform-Reviewed)' : '2. Platform-Reviewed'}</div>
+            <p className="text-slate-600">
+              {isVi
+                ? 'Đã đối chiếu hồ sơ đăng ký kinh doanh, thông tin liên hệ và lịch sử xuất khẩu bởi Admin.'
+                : 'Business registration, contacts, and export records reviewed by platform administrators.'}
+            </p>
+            <div className="font-mono-num text-[#1D4ED8] font-semibold pt-1">
+              {suppliers.filter((s) => s.status === 'verified' && !s.isDemo).length} {isVi ? 'hồ sơ trực tiếp' : 'live records'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+            <div className="font-bold text-[#0F294A]">{isVi ? '3. Kiểm định độc lập (3rd-Party)' : '3. Independently Verified'}</div>
+            <p className="text-slate-600">
+              {isVi
+                ? 'Xác thực bằng chứng thư bên thứ ba (SGS, Intertek, Bureau Veritas, TÜV) còn hiệu lực.'
+                : 'Backed by active third-party audit reports (SGS, Intertek, Bureau Veritas, TÜV).'}
+            </p>
+            <div className="font-mono-num text-emerald-800 font-semibold pt-1">
+              {livePassports.length} {isVi ? 'hộ chiếu lô live' : 'live passports'}
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,38 +1,15 @@
-# VietSource Global — Production Readiness Backlog (V4.4+)
+# Production Readiness Backlog (Commercial Activation)
 
-This document tracks every external commercial, legal, security, and operational requirement before enabling real financial transactions or commercial production launch. **None of these paid services are mandatory for the current Vercel demonstration deployment.**
+The current **VietSource Global `v4.8.0` (V4.9.0 RC)** build is engineered to deploy safely on Vercel **without mandatory paid external services**. Before switching `VITE_APP_ENV=live`, complete the following commercial activations:
 
-## 1. Payment, Escrow & Trade Finance
-- [ ] Contract with licensed payment gateway (Stripe Connect / Adyen / VNPay / OnePay) with webhook signature verification & idempotency keys.
-- [ ] Partner with regulated cross-border Escrow provider (no client-side fund release allowed in production).
-- [ ] Integrate trade credit underwriting / invoice factoring partner (API + AML/OFAC screening).
-- [ ] Legal review of Terms of Service, Dispute Resolution Policy, and cross-border refund SLA.
-
-## 2. KYC / KYB & Supplier Verification
-- [ ] Integrate KYB provider (business registration tax-ID verification in Vietnam, beneficial owner checks).
-- [ ] Enforce document verification workflow backed by private object storage (signed short-lived download URLs).
-- [ ] Separate `verified` badge from demo/showcase records with periodic re-audit expiration timestamps.
-
-## 3. Logistics, Customs & Trade Intelligence APIs
-- [ ] Replace reference container freight rates with live carrier / forwarder APIs (Maersk, Hapag-Lloyd, ONE, Flexport, Freightos).
-- [ ] Connect official Vietnam Customs / WTO / WCO tariff feeds for live HS codes and TRQ utilization.
-- [ ] Add live vessel AIS / tracking webhook feeds.
-
-## 4. Communications & Notifications
-- [ ] Configure transactional email service (Resend / SendGrid / SES) for RFQ alerts, order milestones, and verification emails.
-- [ ] Add SMS / Zalo OA / WhatsApp notification gateways with opt-in preferences.
-
-## 5. AI Production Controls
-- [ ] Provision production `GEMINI_API_KEY` quota & billing alerts on server environment.
-- [ ] Move in-memory rate limiter in `server.ts` to Redis / Upstash for multi-instance horizontal scaling.
-- [ ] Add automated prompt-injection guardrails & audit logging for AI sourcing queries.
-
-## 6. Database, Backup, Monitoring & Compliance
-- [ ] Enable scheduled Firestore PITR / automated exports to immutable backup bucket.
-- [ ] Configure Sentry / Datadog / OpenTelemetry error tracking & uptime alerting on `/api/health`.
-- [ ] Execute live Firebase Emulator security test suite (`firestore.rules.test.ts`) in CI with JRE 17+.
-- [ ] Complete Vietnam Decree 13/2023/ND-CP & GDPR privacy / data-retention review.
-- [ ] Migrate privileged admin/financial writes to Cloud Functions / dedicated trusted backend on Blaze/IAM-enabled GCP project.
-
-## 7. Commercial Agreements & Ecosystem Activation
-- [ ] Finalize API contracts, OAuth scopes, and webhook HMAC signing with NEXO ERP, NEXO ONE, VinaOffice, SocialFlow, and BIZBOX.
+| Service / Area | Current Demo State | Commercial Requirement |
+|---|---|---|
+| Payment Gateways & Escrow | Locked (`sandbox_disabled`) | Licensed PSP/Escrow partner contract, webhook signature verification, reconciliation ledger |
+| Trade Credit & Factoring | Locked (`sandbox_disabled`) | Regulated financial partner, legal underwriting agreements, KYC/KYB compliance |
+| KYC / KYB Verification | Manual Admin Review | Automated business registry / ID verification provider + audit archive |
+| AI Production Quotas | Optional `GEMINI_API_KEY` + 50/day cap | Production billing quota, `AI_REQUIRE_AUTH=true`, distributed rate limiter (Redis/Upstash) |
+| Live Freight & Customs APIs | Estimated reference datasets | Carrier/forwarder API contracts & licensed HS tariff feeds |
+| Email / SMS / Notifications | In-app notifications only | Transactional provider (Resend/Postmark/Twilio) + SPF/DKIM/DMARC |
+| Monitoring & Backups | Console logs / Vercel defaults | Sentry/Datadog error tracking + scheduled Firestore exports |
+| External Ecosystem APIs | 6 Mock Adapters (`ecosystemAdapters.ts`) | Live API contracts & OAuth/service tokens for NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee |
+| Security CI Verification | 30-scenario suite + GitHub Actions ready | Execute workflow on GitHub Actions (JRE 17+) & address 3 moderate dev-dependency transitive notices (`glob`/`minimatch`) during next major tool upgrade |

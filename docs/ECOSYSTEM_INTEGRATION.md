@@ -1,17 +1,14 @@
-# Ecosystem Integration Architecture (Phase 9)
+# Ecosystem Integration Guide (V4.8)
 
-VietSource Global V4.4 prepares typed, feature-flagged adapter interfaces under `src/integrations/ecosystemAdapters.ts` without assuming external systems already expose compatible APIs.
+All external integrations are currently implemented as **typed mock adapters** (`src/integrations/ecosystemAdapters.ts`) until official partner API contracts, webhooks, and production credentials are provisioned. No live external calls are executed in the Vercel demo build.
 
-| System | Purpose | Planned Entities | Feature Flag | Current Mode |
-|---|---|---|---|---|
-| **NEXO ERP** | Purchase orders, sales orders, inventory & export accounting | `organization`, `product`, `inventory`, `purchase_order`, `sales_order` | `VITE_FLAG_NEXO_ERP` | `mock_adapter` |
-| **NEXO ONE** | Unified enterprise operations portal & partner directory | `organization`, `document` | `VITE_FLAG_NEXO_ONE` | `mock_adapter` |
-| **VinaOffice** | Internal document routing, C/O approvals & e-signatures | `document`, `purchase_order` | `VITE_FLAG_VINA_OFFICE` | `mock_adapter` |
-| **SocialFlow** | Multi-channel catalog publishing & B2B campaign distribution | `product`, `organization` | `VITE_FLAG_SOCIAL_FLOW` | `mock_adapter` |
-| **BIZBOX** | Packing lists, B/L sync & fulfillment inventory | `inventory`, `sales_order`, `document` | `VITE_FLAG_BIZBOX` | `mock_adapter` |
+| System | Purpose | Supported Entities | Scopes | Retry Policy | Status |
+|---|---|---|---|---|---|
+| **NEXO ERP** | PO, SO, warehouse inventory, export accounting | `organization`, `product`, `inventory`, `purchase_order`, `sales_order` | `erp:inventory.read`, `erp:orders.write`, `erp:accounting.sync` | 3 retries / 1.5s | Mock Adapter |
+| **NEXO ONE** | Commercial partnerships & referral programs | `organization`, `referral`, `document` | `partners:read`, `referrals:write` | 3 retries / 1.2s | Mock Adapter |
+| **VinaOffice** | C/O dossiers, contracts, QC approval collaboration | `document`, `purchase_order` | `docs:read`, `docs:approval.create` | 2 retries / 1.0s | Mock Adapter |
+| **Socivi** | Social media & B2B marketing automation | `product`, `campaign`, `organization` | `campaigns:write`, `media:publish` | 2 retries / 2.0s | Mock Adapter |
+| **BizBox** | Office & business procurement fulfillment | `inventory`, `sales_order`, `document` | `procurement:read`, `orders:create` | 3 retries / 1.5s | Mock Adapter |
+| **ROAR Coffee** | Pilot supplier & export business catalog/batch sync | `product`, `inventory`, `sales_order`, `document` | `supplier:catalog.sync`, `supplier:orders.read` | 3 retries / 1.0s | Mock Adapter |
 
-## Activation Contract
-When partner API contracts are finalized:
-1. Implement server-side proxy routes inside `server.ts` (`/api/integrations/<system>/*`) using server-only credentials from `process.env`.
-2. Verify webhook signatures with HMAC-SHA256 and enforce idempotency keys per sync batch.
-3. Flip the corresponding feature flag per tenant/environment in staging first before live rollout.
+Every simulated sync emits an `idempotencyKey` and records an entry inside `ECOSYSTEM_SYNC_LOGS`.

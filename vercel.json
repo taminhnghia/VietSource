@@ -3,6 +3,11 @@
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!assets/|api/|robots\\.txt|sitemap\\.xml|favicon-32x32\\.png|icon\\.svg|apple-touch-icon\\.png|og-thumbnail\\.jpg|pwa-.*\\.png|vietsource-.*|sw\\.js|manifest\\.webmanifest).*)", "destination": "/index.html" }
   ],
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 25
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

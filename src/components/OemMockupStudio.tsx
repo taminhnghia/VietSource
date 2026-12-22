@@ -980,6 +980,57 @@ export function OemMockupStudio({
           </div>
         </div>
       </div>
+
+      {/* V4.9 OEM & Private Label End-to-End 10-Stage Workflow */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#0F294A]">
+            {isVi ? 'Quy trình dự án OEM & Private Label (10 bước)' : 'OEM & Private Label Workflow (10 Stages)'}
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            {isVi ? 'Liên kết trực tiếp với Smart Trade Room' : 'Linked to Smart Trade Room'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5 text-[11px]">
+          {(isVi
+            ? [
+                '1. Ý tưởng',
+                '2. Thông số',
+                '3. Ghép xưởng',
+                '4. Làm mẫu',
+                '5. Bao bì',
+                '6. Báo giá',
+                '7. Duyệt mẫu',
+                '8. Sản xuất',
+                '9. Kiểm định',
+                '10. Giao hàng',
+              ]
+            : [
+                '1. Concept',
+                '2. Spec',
+                '3. Match',
+                '4. Sample',
+                '5. Packaging',
+                '6. Quote',
+                '7. Approval',
+                '8. Production',
+                '9. Inspection',
+                '10. Delivery',
+              ]
+          ).map((step, i) => (
+            <div
+              key={step}
+              className={`p-2 rounded-lg border text-center font-medium ${
+                i < 5
+                  ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F294A]'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              {step}
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

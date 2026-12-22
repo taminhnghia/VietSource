@@ -459,6 +459,28 @@ export function TradeExpoHub({
           </form>
         </div>
       )}
+
+      {/* V4.9 Virtual Expo Overview (Honest Live Catalog Counts) */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+        <div>
+          <div className="text-slate-500">{isVi ? 'Gian hàng ảo tại sảnh' : 'Active Pavilion Booths'}</div>
+          <div className="text-lg font-bold font-mono-num text-[#0F294A]">{pavilionSuppliers.length}</div>
+        </div>
+        <div>
+          <div className="text-slate-500">{isVi ? 'Sản phẩm trưng bày' : 'Showcased SKUs'}</div>
+          <div className="text-lg font-bold font-mono-num text-[#1D4ED8]">{pavilionProducts.length}</div>
+        </div>
+        <div>
+          <div className="text-slate-500">{isVi ? 'Chuyên khu triển lãm' : 'Exhibition Pavilions'}</div>
+          <div className="text-lg font-bold font-mono-num text-[#0F294A]">{SEASONAL_EXPO_PAVILIONS.length}</div>
+        </div>
+        <div>
+          <div className="text-slate-500">{isVi ? 'Lịch hẹn 1-1 & thăm xưởng' : '1-on-1 & Factory Visits'}</div>
+          <div className="text-xs font-semibold text-emerald-700 pt-1">
+            {isVi ? 'Đặt lịch trực tiếp qua Firestore' : 'Live booking via Firestore'}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

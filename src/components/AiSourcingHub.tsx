@@ -18,6 +18,8 @@ import {
   SourcingMatchResult,
 } from '../lib/aiSourcingMatcher';
 import { CompanyLogoBadge } from './CompanyLogoBadge';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
+import { useAuth } from '../context/AuthContext';
 
 interface AiSourcingHubProps {
   suppliers: SupplierStorefront[];
@@ -48,6 +50,7 @@ export function AiSourcingHub({
   onCreateRfqFromAnalysis,
   onViewSupplier,
 }: AiSourcingHubProps) {
+  const { user } = useAuth();
   const isVi = lang === 'vi';
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -55,6 +58,7 @@ export function AiSourcingHub({
   const [analysisMode, setAnalysisMode] = useState<'ai' | 'rules' | null>(null);
   const [extracted, setExtracted] = useState<ExtractedSourcingRequirements | null>(null);
   const [matches, setMatches] = useState<SourcingMatchResult[]>([]);
+  const [remainingToday, setRemainingToday] = useState<number | null>(null);
 
   const handleAnalyzeWithAi = async () => {
     const clean = prompt.trim();
@@ -70,16 +74,27 @@ export function AiSourcingHub({
     setLoading(true);
     setErrorMsg(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const token = await user.getIdToken().catch(() => null);
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+
       const res = await fetch('/api/ai/sourcing', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: clean, lang: isVi ? 'vi' : 'en' }),
+        headers,
+        body: JSON.stringify({ prompt: clean, lang }),
       });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('NON_JSON_RESPONSE');
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
         extracted?: ExtractedSourcingRequirements;
         message?: string;
-        error?: string;
+        remainingToday?: number;
       };
 
       if (!res.ok || !data.extracted) {
@@ -94,12 +109,13 @@ export function AiSourcingHub({
 
       setExtracted(data.extracted);
       setAnalysisMode('ai');
+      if (typeof data.remainingToday === 'number') setRemainingToday(data.remainingToday);
       setMatches(matchCatalogAgainstRequirements(data.extracted, suppliers, products));
     } catch {
       setErrorMsg(
         isVi
-          ? 'Không kết nối được tuyến máy chủ /api/ai/sourcing (nếu đang chạy bản tĩnh Vercel, hãy bấm nút Lọc bằng quy tắc từ khóa bên dưới).'
-          : 'Unable to reach /api/ai/sourcing server endpoint (if running static SPA preview, use the explicit non-AI keyword matcher below).',
+          ? 'Tuyến máy chủ /api/ai/sourcing tạm chưa phản hồi JSON hợp lệ. Hãy bấm nút "Lọc bằng quy tắc đa ngôn ngữ (không dùng AI)" bên dưới để đối chiếu trực tiếp danh mục.'
+          : 'Server endpoint /api/ai/sourcing unavailable. Use the explicit non-AI multilingual matcher below.',
       );
     } finally {
       setLoading(false);
@@ -125,28 +141,38 @@ export function AiSourcingHub({
 
   return (
     <section className="space-y-5">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8]">
+            <div className="text-xs font-semibold text-[#1D4ED8] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
-              {isVi ? 'Động cơ Tìm nguồn Hàng Thông minh (AI Server-Side)' : 'AI Sourcing Engine (Server-Side)'}
+              {isVi ? 'AI Tìm nguồn 2.0 (Xử lý phía máy chủ)' : 'AI Sourcing 2.0 (Server-Side)'}
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-[#0F294A]">
               {isVi
-                ? 'Mô tả nhu cầu bằng ngôn ngữ tự nhiên — Khớp thẳng nhà máy thật'
-                : 'Describe your brief naturally — Match verified catalog factories'}
+                ? 'Mô tả nhu cầu đa ngôn ngữ — Đối chiếu giải thích rõ từng tiêu chí'
+                : 'Natural-language sourcing — Explainable catalog matching'}
             </h2>
             <p className="text-xs text-slate-600 max-w-3xl">
               {isVi
-                ? 'Trích xuất ngành hàng, quy cách, số lượng, giá mục tiêu, thị trường đích, chứng chỉ, OEM/ODM và Incoterms. Hệ thống chỉ đối chiếu trên dữ liệu danh mục hiện có, tuyệt đối không bịa tên xưởng hay giá.'
-                : 'Extracts category, specs, volume, target price, destination, certs, OEM/ODM, and Incoterms. Strictly matches existing catalog records without fabricating suppliers or pricing.'}
+                ? 'Hỗ trợ Việt, Anh, Trung, Nhật, Hàn. Hiển thị rõ điểm thành phần (ngành hàng, quy cách, chứng chỉ, MOQ, giá, năng lực, OEM, xác thực), tiêu chí còn thiếu và nguồn gốc dữ liệu. Không tự bịa thông tin nhà máy.'
+                : 'Supports VI, EN, ZH, JA, KO. Shows factor-level score breakdowns, missing requirements, and provenance strictly from real catalog records.'}
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            {suppliers.length} {isVi ? 'nhà cung cấp' : 'suppliers'} · {products.length} SKU
-          </span>
+            <span>{suppliers.length} {isVi ? 'nhà cung cấp' : 'suppliers'}</span>
+            <span aria-hidden="true">·</span>
+            <span>{products.length} SKU</span>
+            {remainingToday !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num text-[#1D4ED8]">
+                  {isVi ? `Còn ${remainingToday} lượt/ngày` : `${remainingToday} left today`}
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <textarea
@@ -192,7 +218,7 @@ export function AiSourcingHub({
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
           >
             <Filter className="w-3.5 h-3.5 text-slate-500" />
-            {isVi ? 'Lọc bằng quy tắc từ khóa (không dùng AI)' : 'Keyword Rule Match (Non-AI)'}
+            {isVi ? 'Lọc bằng quy tắc đa ngôn ngữ (không dùng AI)' : 'Multilingual Rule Match (Non-AI)'}
           </button>
         </div>
 
@@ -211,13 +237,7 @@ export function AiSourcingHub({
               <h3 className="text-sm font-bold text-[#0F294A]">
                 {isVi ? 'Yêu cầu đã trích xuất' : 'Extracted Brief'}
               </h3>
-              <span
-                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
-                  analysisMode === 'ai'
-                    ? 'bg-blue-50 text-[#1D4ED8] border-blue-200'
-                    : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
+              <span className="text-[11px] font-medium text-slate-500">
                 {analysisMode === 'ai'
                   ? 'AI Server-Side'
                   : isVi
@@ -277,24 +297,17 @@ export function AiSourcingHub({
               </div>
               <div className="pt-1">
                 <dt className="text-slate-500 mb-1">{isVi ? 'Chứng chỉ' : 'Certifications'}</dt>
-                <dd className="flex flex-wrap gap-1">
-                  {extracted.requiredCertifications.length > 0 ? (
-                    extracted.requiredCertifications.map((c) => (
-                      <span
-                        key={c}
-                        className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium"
-                      >
-                        {c}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-slate-400">{isVi ? 'Không ràng buộc' : 'None specified'}</span>
-                  )}
+                <dd className="text-xs text-slate-700">
+                  {extracted.requiredCertifications.length > 0
+                    ? extracted.requiredCertifications.join(' · ')
+                    : isVi
+                      ? 'Không ràng buộc'
+                      : 'None specified'}
                 </dd>
               </div>
             </dl>
 
-            <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+            <p className="text-[11px] text-slate-600 bg-slate-50 rounded-lg p-2.5">
               {isVi ? extracted.summaryVi : extracted.summaryEn}
             </p>
 
@@ -318,7 +331,7 @@ export function AiSourcingHub({
                   : `Matched Catalog Suppliers (${matches.length})`}
               </h3>
               <span className="text-[11px] text-slate-500">
-                {isVi ? 'Chấm điểm giải thích được (0–100)' : 'Explainable match score (0–100)'}
+                {isVi ? 'Điểm giải thích 6 tiêu chí (0–100)' : '6-factor explainable score (0–100)'}
               </span>
             </div>
 
@@ -333,70 +346,105 @@ export function AiSourcingHub({
                 {matches.map((m) => (
                   <div
                     key={m.supplier.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-[#93C5FD] transition-colors"
+                    className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 hover:border-[#93C5FD] transition-colors"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <CompanyLogoBadge
-                        supplierId={m.supplier.id}
-                        companyName={m.supplier.companyName}
-                        size="md"
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-[#0F294A] truncate">
-                            {m.supplier.companyName}
-                          </span>
-                          {m.supplier.isDemo && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
-                              {isVi ? 'Dữ liệu mẫu' : 'Demo'}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <CompanyLogoBadge
+                          supplierId={m.supplier.id}
+                          companyName={m.supplier.companyName}
+                          size="md"
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-[#0F294A] truncate">
+                              {m.supplier.companyName}
                             </span>
-                          )}
-                          {m.supplier.status === 'verified' && !m.supplier.isDemo && (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
-                              <CheckCircle2 className="w-3 h-3" />
-                              {isVi ? 'Đã xác thực' : 'Verified'}
-                            </span>
-                          )}
+                            <DataProvenanceBadge provenance={m.provenance} lang={lang} compact />
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {m.supplier.province} · {CATEGORY_LABELS[lang][m.supplier.mainCategory]}
+                            {m.bestUnitPriceUsd !== null && (
+                              <span className="ml-2 font-mono-num text-[#1D4ED8] font-semibold">
+                                {isVi ? 'Từ' : 'From'} {formatMoney(m.bestUnitPriceUsd, currency)}
+                              </span>
+                            )}
+                            {m.minMoq !== null && (
+                              <span className="ml-2 font-mono-num">
+                                MOQ {m.minMoq.toLocaleString()}
+                              </span>
+                            )}
+                            {m.bestLeadTimeDays !== null && (
+                              <span className="ml-2 font-mono-num">
+                                {m.bestLeadTimeDays}d
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {m.supplier.province} · {CATEGORY_LABELS[lang][m.supplier.mainCategory]}
-                          {m.bestUnitPriceUsd !== null && (
-                            <span className="ml-2 font-mono-num text-[#1D4ED8] font-semibold">
-                              {isVi ? 'Từ' : 'From'} {formatMoney(m.bestUnitPriceUsd, currency)}
-                            </span>
-                          )}
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                        <div className="text-right">
+                          <div className="text-lg font-bold font-mono-num text-[#1D4ED8]">
+                            {m.score}/100
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {isVi ? 'Độ phù hợp' : 'Match Score'}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {(isVi ? m.reasonsVi : m.reasonsEn).map((r) => (
-                            <span
-                              key={r}
-                              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-700"
-                            >
-                              <Award className="w-2.5 h-2.5 text-[#0284C7]" />
-                              {r}
-                            </span>
-                          ))}
-                        </div>
+                        {onViewSupplier && (
+                          <button
+                            type="button"
+                            onClick={() => onViewSupplier(m.supplier.id)}
+                            className="px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-slate-100 rounded-lg hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                          >
+                            {isVi ? 'Xem nhà máy' : 'View Factory'}
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                      <div className="text-right">
-                        <div className="text-lg font-bold font-mono-num text-[#1D4ED8]">
-                          {m.score}/100
+                    {/* 6-Factor Breakdown */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2 border-t border-slate-100">
+                      {m.factors.map((f) => (
+                        <div key={f.labelEn} className="text-[11px]">
+                          <div className="flex justify-between text-slate-500">
+                            <span>{isVi ? f.labelVi : f.labelEn}</span>
+                            <span className="font-mono-num font-semibold text-[#0F294A]">
+                              {f.points}/{f.maxPoints}
+                            </span>
+                          </div>
+                          <div className="h-1 mt-1 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-[#1D4ED8]"
+                              style={{ width: `${Math.round((f.points / f.maxPoints) * 100)}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-500">
-                          {isVi ? 'Độ phù hợp' : 'Match Score'}
+                      ))}
+                    </div>
+
+                    {/* Explainable Reasons & Missing Criteria */}
+                    <div className="flex flex-col sm:flex-row gap-3 text-[11px]">
+                      {(isVi ? m.reasonsVi : m.reasonsEn).length > 0 && (
+                        <div className="flex-1 text-emerald-800 space-y-0.5">
+                          {(isVi ? m.reasonsVi : m.reasonsEn).map((r) => (
+                            <div key={r} className="flex items-start gap-1">
+                              <CheckCircle2 className="w-3 h-3 mt-0.5 shrink-0 text-emerald-600" />
+                              <span>{r}</span>
+                            </div>
+                          ))}
                         </div>
-                      </div>
-                      {onViewSupplier && (
-                        <button
-                          type="button"
-                          onClick={() => onViewSupplier(m.supplier.id)}
-                          className="px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-slate-100 rounded-lg hover:bg-[#1D4ED8] hover:text-white transition-colors"
-                        >
-                          {isVi ? 'Xem nhà máy' : 'View Factory'}
-                        </button>
+                      )}
+                      {(isVi ? m.missingVi : m.missingEn).length > 0 && (
+                        <div className="flex-1 text-amber-800 space-y-0.5">
+                          {(isVi ? m.missingVi : m.missingEn).map((r) => (
+                            <div key={r} className="flex items-start gap-1">
+                              <Award className="w-3 h-3 mt-0.5 shrink-0 text-amber-600" />
+                              <span>{r}</span>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>

@@ -46,6 +46,7 @@ import { APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
 import { APP_ENV_INFO, getEnvironmentBadgeLabel } from './lib/env';
 import { parseInitialRoute, syncRouteToUrl } from './lib/urlRouter';
 import { useSourcingBoard } from './hooks/useSourcingBoard';
+import { syncDynamicSeo } from './lib/seoManager';
 
 // True Route & Modal Code-Splitting (Lazy Loading) for Instant First Paint
 const RetailMallView = lazy(() =>
@@ -110,7 +111,7 @@ export default function App() {
   const initialRoute = parseInitialRoute();
   const [selectedProduct, setSelectedProduct] = useState<ProductListing | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(initialRoute.supplierId || null);
-  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'factory_matrix' | 'export_docs' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
+  const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'collections' | 'services' | 'buying_office' | 'onboarding' | 'factory_matrix' | 'export_docs' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
   const [retailSubTab, setRetailSubTab] = useState<'direct' | 'group_buy' | 'dropship' | 'bonded'>('direct');
   const [rfqSubView, setRfqSubView] = useState<'rfq' | 'ai_sourcing' | 'auction' | 'hs_radar' | 'market_pulse' | 'landed_cost' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
   const [focusRfqId, setFocusRfqId] = useState<string | null>(initialRoute.rfqId || null);
@@ -221,7 +222,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products]);
 
-  // Keep shareable URL query parameters in sync with active navigation state
+  // Keep shareable URL query parameters & dynamic SEO metadata in sync
   useEffect(() => {
     syncRouteToUrl({
       page: activePage,
@@ -230,7 +231,16 @@ export default function App() {
       productId: selectedProduct?.id || null,
       rfqId: focusRfqId,
     });
-  }, [activePage, selectedCategory, selectedSupplierId, selectedProduct, focusRfqId]);
+    const activeSupplier = selectedSupplierId
+      ? suppliers.find((s) => s.id === selectedSupplierId) || null
+      : null;
+    syncDynamicSeo({
+      page: activePage,
+      lang,
+      product: selectedProduct,
+      supplier: activeSupplier,
+    });
+  }, [activePage, lang, selectedCategory, selectedSupplierId, selectedProduct, focusRfqId, suppliers]);
 
   // Global Ctrl+K / Cmd+K Spotlight Command Palette shortcut
   useEffect(() => {

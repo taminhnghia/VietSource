@@ -2070,5 +2070,204 @@ service cloud.firestore {
         existing().supplierOwnerUid == request.auth.uid || isAdmin()
       );
     }
+
+    // =========================================================================
+    // 21. /trade_rooms/{roomId} — Persistent Smart Trade Room (V4.6)
+    // =========================================================================
+    function isValidTradeStage(stage) {
+      return stage in [
+        'rfq', 'quotation', 'negotiation', 'sample', 'contract', 'payment_sandbox',
+        'production', 'inspection', 'shipping', 'delivery', 'completion', 'review'
+      ];
+    }
+
+    function isTradeRoomParticipant(roomData) {
+      return isSignedIn() && (
+        roomData.buyerUid == request.auth.uid
+        || roomData.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+    }
+
+    function isValidTradeRoom(data) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'orderCode', 'buyerUid', 'buyerName',
+          'supplierId', 'supplierOwnerUid', 'supplierName', 'stage',
+          'financialMode', 'splitOrderTag', 'partialShipmentNote',
+          'activeQuoteVersion', 'disputeStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'orderCode', 'buyerUid', 'buyerName',
+          'supplierId', 'supplierOwnerUid', 'supplierName', 'stage',
+          'financialMode', 'splitOrderTag', 'partialShipmentNote',
+          'activeQuoteVersion', 'disputeStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 40
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160
+        && isValidTradeStage(data.stage)
+        && data.financialMode in ['sandbox_disabled', 'live_provider']
+        && data.splitOrderTag is string && data.splitOrderTag.size() <= 60
+        && data.partialShipmentNote is string && data.partialShipmentNote.size() <= 300
+        && data.activeQuoteVersion is string && data.activeQuoteVersion.size() <= 20
+        && data.disputeStatus in ['none', 'opened_sandbox', 'under_review', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /trade_rooms/{roomId} {
+      allow get: if isValidId(roomId) && isTradeRoomParticipant(resource.data);
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidTradeRoom(incoming())
+        && incoming().id == roomId
+        && (incoming().buyerUid == request.auth.uid || incoming().supplierOwnerUid == request.auth.uid || isAdmin())
+        && (incoming().financialMode == 'sandbox_disabled' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidTradeRoom(incoming())
+        && isTradeRoomParticipant(existing())
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().financialMode == existing().financialMode || isAdmin());
+
+      allow delete: if isAdmin() && isValidId(roomId);
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(roomId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data);
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId) && isValidId(msgId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data)
+          && incoming().senderUid == request.auth.uid
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1500
+          && incoming().senderRole in ['buyer', 'supplier', 'admin']
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      match /quotes/{quoteId} {
+        allow get, list: if isValidId(roomId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data);
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId) && isValidId(quoteId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().version is string && incoming().version.size() >= 2 && incoming().version.size() <= 20
+          && incoming().unitPriceUsd is number && incoming().unitPriceUsd > 0 && incoming().unitPriceUsd <= 1000000
+          && incoming().leadDays is number && incoming().leadDays >= 1 && incoming().leadDays <= 365
+          && isValidIncoterm(incoming().incoterm)
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      match /audit_events/{eventId} {
+        allow get, list: if isValidId(roomId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data);
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId) && isValidId(eventId)
+          && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data)
+          && incoming().actorUid == request.auth.uid
+          && incoming().eventType is string && incoming().eventType.size() >= 2 && incoming().eventType.size() <= 60
+          && incoming().summary is string && incoming().summary.size() >= 2 && incoming().summary.size() <= 400
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 22. /service_listings/{serviceId} — Trade Services Marketplace (V4.8)
+    // =========================================================================
+    match /service_listings/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(serviceId)
+        && incoming().id == serviceId
+        && (incoming().ownerUid == request.auth.uid || isAdmin())
+        && (incoming().verifiedByAdmin == false || isAdmin())
+        && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 160
+        && incoming().pricingModel in ['fixed_price', 'rfq', 'recurring', 'bundle']
+        && incoming().priceUsd is number && incoming().priceUsd >= 0 && incoming().priceUsd <= 1000000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(serviceId)
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && (incoming().verifiedByAdmin == existing().verifiedByAdmin || isAdmin())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() && isValidId(serviceId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 23. /sourcing_requests/{requestId} — Buying Office & Onboarding (V4.7)
+    // =========================================================================
+    match /sourcing_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && incoming().id == requestId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().requestKind in ['supplier_onboarding', 'buyer_profile', 'buying_office']
+        && incoming().status in ['draft', 'submitted']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().status in ['draft', 'submitted']
+          )
+          || isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(requestId) && (
+        (existing().ownerUid == request.auth.uid && existing().status == 'draft')
+        || isAdmin()
+      );
+    }
   }
 }

@@ -5,6 +5,10 @@ export interface FeatureFlags {
   smartTradeRoom: boolean;
   growthMonetization: boolean;
   ecosystemAdapters: boolean;
+  tradeServicesEnabled: boolean;
+  buyingOfficeEnabled: boolean;
+  onboardingEnabled: boolean;
+  exportCollectionsEnabled: boolean;
   realPaymentsEnabled: boolean;
   realEscrowEnabled: boolean;
   realFactoringEnabled: boolean;
@@ -43,6 +47,10 @@ export function getFeatureFlags(env: AppEnvironment = resolveAppEnvironment()): 
     smartTradeRoom: parseBool(import.meta.env.VITE_FLAG_SMART_TRADE_ROOM, true),
     growthMonetization: parseBool(import.meta.env.VITE_FLAG_GROWTH_PLANS, true),
     ecosystemAdapters: parseBool(import.meta.env.VITE_FLAG_ECOSYSTEM_ADAPTERS, true),
+    tradeServicesEnabled: parseBool(import.meta.env.VITE_FLAG_TRADE_SERVICES, true),
+    buyingOfficeEnabled: parseBool(import.meta.env.VITE_FLAG_BUYING_OFFICE, true),
+    onboardingEnabled: parseBool(import.meta.env.VITE_FLAG_ONBOARDING, true),
+    exportCollectionsEnabled: parseBool(import.meta.env.VITE_FLAG_EXPORT_COLLECTIONS, true),
     // Safety lock: real money movement remains strictly disabled in demo/staging
     realPaymentsEnabled: isLive && parseBool(import.meta.env.VITE_FLAG_REAL_PAYMENTS, false),
     realEscrowEnabled: isLive && parseBool(import.meta.env.VITE_FLAG_REAL_ESCROW, false),
@@ -81,6 +89,12 @@ export function getEnvironmentBadgeLabel(isVi: boolean): string {
     case 'staging':
       return isVi ? 'Môi trường Kiểm thử (Staging)' : 'Staging Preview';
     default:
-      return isVi ? 'Bản Trình diễn (Sandbox · Không giao dịch tiền thật)' : 'Demo Sandbox (No Real Funds)';
+      return isVi
+        ? 'Bản Trình diễn (Sandbox · Không giao dịch tiền thật)'
+        : 'Demo Sandbox (No Real Funds)';
   }
+}
+
+export function isDemoRecord(record: { isDemo?: boolean } | null | undefined): boolean {
+  return Boolean(record?.isDemo);
 }

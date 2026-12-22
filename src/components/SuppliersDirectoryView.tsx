@@ -73,9 +73,17 @@ import { ExportDocsGeneratorHub } from './ExportDocsGeneratorHub';
 import { getSupplierTypeMeta, resolveSupplierType, SUPPLIER_TYPES } from '../lib/supplierTypes';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 import type { SupplierType } from '../types';
+import { ExportCollectionsHub } from './ExportCollectionsHub';
+import { TradeServicesMarketplace } from './TradeServicesMarketplace';
+import { BuyingOfficeHub } from './BuyingOfficeHub';
+import { OnboardingWizardHub } from './OnboardingWizardHub';
 
 export type SuppliersSubTab =
   | 'directory'
+  | 'collections'
+  | 'services'
+  | 'buying_office'
+  | 'onboarding'
   | 'factory_matrix'
   | 'export_docs'
   | 'oem_studio'
@@ -1390,6 +1398,42 @@ export function SuppliersDirectoryView({
             <Bookmark className="w-3.5 h-3.5" />
             {isVi ? `Sổ tay (${myWatchlist.length})` : `Watchlist (${myWatchlist.length})`}
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('collections')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'collections' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? '15 Ngành XK' : 'Collections'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('services')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'services' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Dịch vụ XNK' : 'Services'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('buying_office')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'buying_office' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Ủy thác thu mua' : 'Buying Office'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('onboarding')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'onboarding' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Đăng ký NCC/Buyer' : 'Onboarding'}
+          </button>
         </div>
       </div>
 
@@ -1481,6 +1525,29 @@ export function SuppliersDirectoryView({
           currency={currency}
           onRequestRfqWithRoute={onOpenRfq}
         />
+      )}
+
+      {subTab === 'collections' && (
+        <ExportCollectionsHub
+          suppliers={suppliers}
+          products={products}
+          lang={lang}
+          currency={currency}
+          onSelectSupplier={(id) => onSelectSupplier(id)}
+          onSelectProduct={onSelectProduct}
+        />
+      )}
+
+      {subTab === 'services' && (
+        <TradeServicesMarketplace lang={lang} currency={currency} />
+      )}
+
+      {subTab === 'buying_office' && (
+        <BuyingOfficeHub lang={lang} />
+      )}
+
+      {subTab === 'onboarding' && (
+        <OnboardingWizardHub lang={lang} />
       )}
 
       {subTab === 'watchlist' && (

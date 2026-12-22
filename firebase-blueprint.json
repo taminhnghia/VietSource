@@ -741,6 +741,24 @@
     "/compliance_certs/{certId}": {
       "schema": { "$ref": "#/entities/FactoryComplianceCert" },
       "description": "Publicly inspectable factory compliance certifications with expiry alerts and 1-click legal dossier export."
+    },
+    "/trade_rooms/{roomId}": {
+      "description": "Persistent 12-stage Smart Trade Room strictly isolated to buyerUid, supplierOwnerUid, or admin."
+    },
+    "/trade_rooms/{roomId}/messages/{msgId}": {
+      "description": "Immutable negotiation messages scoped to trade room participants."
+    },
+    "/trade_rooms/{roomId}/quotes/{quoteId}": {
+      "description": "Immutable quotation version revisions scoped to trade room participants."
+    },
+    "/trade_rooms/{roomId}/audit_events/{eventId}": {
+      "description": "Immutable audit event trail scoped to trade room participants."
+    },
+    "/service_listings/{serviceId}": {
+      "description": "Public trade services marketplace listings (16 export service categories) with owner/admin mutation guards."
+    },
+    "/sourcing_requests/{requestId}": {
+      "description": "Private Supplier Onboarding, Buyer Profile, and Global Buying Office requests isolated to ownerUid or admin."
     }
   }
 }

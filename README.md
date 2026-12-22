@@ -1,30 +1,32 @@
-# VietSource Global (`v4.4.0`)
+# VietSource Global — Global Trade Operating Platform (`v4.8.0` / V4.9.0 RC)
 
-Vietnam-to-global B2B export marketplace & linked VietExpress direct retail storefront connecting Vietnamese manufacturers with international buyers.
+Vietnam-to-World B2B Sourcing, Retail (`VietExpress`), Smart Trade Room, Trade Services Marketplace, and Export Intelligence platform.
 
-> **Environment notice:** The default demonstration deployment (`VITE_APP_ENV=demo`) runs with clearly labeled sample catalog records and **Sandbox financial workflows** (Escrow, Net-30/60 credit, and Invoice Factoring simulate states only — no real money movement).
+- **Stack:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Firebase Auth & Firestore (23 secured collections), Vercel Serverless API (`/api/*`), Express dev server (`server.ts`), `@google/genai` (server-side AI), PWA.
+- **Target Demo Deployment:** `https://vietsource.vercel.app/`
+- **Current Honest Version:** `v4.8.0` (`v4.9.0-rc.1`) — see `docs/RELEASE_V4.9.md` for remaining live CI blockers.
 
-## Key Capabilities
-- **B2B & B2C Dual-Channel Marketplace:** 50 Vietnamese enterprises, 134 products, 8 supplier business types, tiered MOQ pricing, Group Buy MOQ pooling, Dropship sync, and Overseas Bonded Warehouse showcase.
-- **Server-Side AI Sourcing Engine:** Natural-language brief extraction via `POST /api/ai/sourcing` (`gemini-helium`) matched deterministically against existing catalog records, plus explicit non-AI keyword fallback when `GEMINI_API_KEY` is not set.
-- **Smart Trade Room (12 Stages):** Unified RFQ → Quotation → Negotiation → Sample → Contract → Payment (Sandbox) → Production → QC → Shipping → Delivery → Completion → Review workspace.
-- **Vietnam Factory Map & Intelligence:** Leaflet satellite/vector map, Market Pulse, HS Tariff Radar, Landed Cost Calculator, Digital Product Passport (QR/CBAM/EUDR), Container 3D Optimizer, LCL Pooling, and Export Docs Generator — all labeled with data provenance, sources, and update dates.
-- **Growth & Ecosystem Readiness:** Starter / Verified / Pro / Enterprise entitlement model (payment-provider-independent), referrals, and typed mock/contract adapters for NEXO ERP, NEXO ONE, VinaOffice, SocialFlow, and BIZBOX.
-- **Security & PWA:** Hardened 20-collection `firestore.rules`, 21-scenario adversarial test spec (`firestore.rules.test.ts`), and Workbox `NetworkOnly` exclusions for private API/Firestore/Auth routes.
-
-## Quick Start
+## Key Commands
 ```bash
-bun install
-cp .env.example .env   # add GEMINI_API_KEY for server-side AI sourcing
-bun run dev            # starts Express server.ts + Vite middleware on port 3000
+bun install --frozen-lockfile
+bun run dev          # Local Express + Vite middleware on port 3000
+bun run build        # Production Vite SPA build
+bunx tsc --noEmit    # TypeScript type check
+./node_modules/.bin/eslint firestore.rules
+firebase emulators:exec --only firestore "bunx tsx firestore.rules.test.ts --execute"
 ```
 
-## Documentation
-- [Audit Report](docs/AUDIT_REPORT.md)
-- [Feature Matrix](docs/FEATURE_MATRIX.md)
-- [Production Readiness Backlog](docs/PRODUCTION_READINESS.md)
-- [Environment Setup](docs/ENV_SETUP.md)
-- [Ecosystem Integration](docs/ECOSYSTEM_INTEGRATION.md)
-- [Migration & Rollback](docs/MIGRATION_ROLLBACK.md)
-- [Test Results](docs/TEST_RESULTS.md)
-- [Changelog](CHANGELOG.md)
+## Documentation Index
+- `docs/AUDIT_REPORT.md` — Phase 0 source & security audit
+- `docs/FEATURE_MATRIX.md` — Module status matrix
+- `docs/VERCEL_DEPLOYMENT.md` — Dual Express/Vercel Serverless setup
+- `docs/TRADE_ROOM_ARCHITECTURE.md` — Persistent 12-stage Smart Trade Room
+- `docs/SUPPLIER_ONBOARDING.md` — 8 supplier types, 7 buyer types & 3-tier Factory Passport
+- `docs/SERVICE_MARKETPLACE.md` — 16 export service categories & Sandbox fee engine
+- `docs/DATA_MODEL.md` — All 23 Firestore collections
+- `docs/ECOSYSTEM_INTEGRATION.md` — 6 mock adapters (NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee)
+- `docs/ENV_SETUP.md` — Environment flags & server-side secrets
+- `docs/MIGRATION_ROLLBACK.md` — Safe migration & rollback procedures
+- `docs/TEST_RESULTS.md` — Exact executed verification results
+- `docs/PRODUCTION_READINESS.md` — Commercial activation backlog
+- `docs/RELEASE_V4.9.md` — V4.9.0 RC gate status
