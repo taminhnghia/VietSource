@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,25 +6,31 @@ import {
   Clock,
   FileText,
   History,
+  Loader2,
   Lock,
   MessageSquare,
   Plus,
+  RotateCcw,
   Send,
   ShieldAlert,
   Truck,
   Users,
 } from 'lucide-react';
+import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import type { CurrencyCode, EscrowOrder, Incoterm, LangCode } from '../types';
 import { formatMoney } from '../i18n/translations';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 import { useAuth } from '../context/AuthContext';
 import {
   addTradeRoomQuoteRevision,
-  appendTradeRoomAudit,
+  canTransitionTradeRoomStage,
   deriveRoomIdForOrder,
   deriveStageFromOrder,
   ensureTradeRoom,
+  loadOlderTradeRoomMessages,
+  makeIdempotencyKey,
   postTradeRoomMessage,
+  resolveTradeRoomRole,
   subscribeTradeRoom,
   subscribeTradeRoomAudits,
   subscribeTradeRoomMessages,
@@ -45,8 +51,32 @@ interface SmartTradeRoomProps {
   roleView: 'buyer' | 'supplier' | 'admin';
 }
 
+interface FailedMessageItem {
+  idempotencyKey: string;
+  text: string;
+  error: string;
+}
+
+const READ_STORAGE_PREFIX = 'vs_room_read_';
+
+function getRoomLastReadCount(roomId: string): number {
+  try {
+    return Number(localStorage.getItem(`${READ_STORAGE_PREFIX}${roomId}`) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function setRoomLastReadCount(roomId: string, count: number): void {
+  try {
+    localStorage.setItem(`${READ_STORAGE_PREFIX}${roomId}`, String(Math.max(0, count)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeRoomProps) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const isVi = lang === 'vi';
   const [selectedOrderId, setSelectedOrderId] = useState<string>(orders[0]?.id || 'demo_room');
   const activeOrder = useMemo(
@@ -54,9 +84,23 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     [orders, selectedOrderId],
   );
 
+  // Authoritative role derived from real order ownership / admin claim
+  const authoritativeRole = useMemo(
+    () => resolveTradeRoomRole(activeOrder, user?.uid, Boolean(isAdmin)),
+    [activeOrder, user?.uid, isAdmin],
+  );
+  const isParticipant = Boolean(authoritativeRole);
+
   // Room-scoped state (explicitly reset on order change to eliminate cross-order leakage)
   const [roomDoc, setRoomDoc] = useState<TradeRoomRecord | null>(null);
   const [messages, setMessages] = useState<TradeRoomMessage[]>([]);
+  const [olderMessages, setOlderMessages] = useState<TradeRoomMessage[]>([]);
+  const [oldestCursor, setOldestCursor] = useState<QueryDocumentSnapshot | null>(null);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [failedMessages, setFailedMessages] = useState<FailedMessageItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
   const [quotes, setQuotes] = useState<TradeRoomQuoteRevision[]>([]);
   const [audits, setAudits] = useState<TradeRoomAuditEvent[]>([]);
   const [syncMode, setSyncMode] = useState<'firestore' | 'sandbox'>('sandbox');
@@ -71,19 +115,19 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
   const [newQuoteDays, setNewQuoteDays] = useState('21');
   const [newQuoteIncoterm, setNewQuoteIncoterm] = useState<Incoterm>('FOB');
   const [showQuoteForm, setShowQuoteForm] = useState(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const isParticipant = Boolean(
-    user &&
-      activeOrder &&
-      (roleView === 'admin' ||
-        activeOrder.buyerUid === user.uid ||
-        activeOrder.supplierOwnerUid === user.uid),
-  );
+  const activeRoomId = activeOrder ? deriveRoomIdForOrder(activeOrder.id) : 'demo_room';
 
   // Reset room state cleanly whenever selected order changes
   useEffect(() => {
     setRoomDoc(null);
     setMessages([]);
+    setOlderMessages([]);
+    setOldestCursor(null);
+    setHasMoreMessages(false);
+    setFailedMessages([]);
+    setUnreadCount(0);
     setQuotes([]);
     setAudits([]);
     setStatusNotice(null);
@@ -107,7 +151,21 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
       },
       () => setSyncMode('sandbox'),
     );
-    const unsubMsgs = subscribeTradeRoomMessages(roomId, setMessages, () => undefined);
+    const unsubMsgs = subscribeTradeRoomMessages(
+      roomId,
+      (page) => {
+        setMessages(page.messages);
+        setOldestCursor((prev) => prev || page.oldestCursor);
+        setHasMoreMessages((prev) => (olderMessages.length > 0 ? prev : page.hasMore));
+        const seen = getRoomLastReadCount(roomId);
+        if (page.messages.length > seen) {
+          setUnreadCount(page.messages.length - seen);
+        } else {
+          setUnreadCount(0);
+        }
+      },
+      () => undefined,
+    );
     const unsubQuotes = subscribeTradeRoomQuotes(roomId, setQuotes, () => undefined);
     const unsubAudits = subscribeTradeRoomAudits(roomId, setAudits, () => undefined);
 
@@ -119,12 +177,45 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     };
   }, [activeOrder?.id, user?.uid, isParticipant]);
 
+  const combinedMessages = useMemo(() => {
+    const seenIds = new Set<string>();
+    const list: TradeRoomMessage[] = [];
+    for (const m of [...olderMessages, ...messages]) {
+      if (!seenIds.has(m.id)) {
+        seenIds.add(m.id);
+        list.push(m);
+      }
+    }
+    return list;
+  }, [olderMessages, messages]);
+
+  const markMessagesRead = () => {
+    setUnreadCount(0);
+    setRoomLastReadCount(activeRoomId, messages.length);
+  };
+
+  const handleLoadOlder = async () => {
+    if (!roomDoc || !oldestCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await loadOlderTradeRoomMessages(roomDoc.id, oldestCursor);
+      setOlderMessages((prev) => [...page.messages, ...prev]);
+      setOldestCursor(page.oldestCursor);
+      setHasMoreMessages(page.hasMore);
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : 'Unable to load older messages.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
   const currentStage: TradeRoomStage = roomDoc?.stage || deriveStageFromOrder(activeOrder);
   const stageIdx = Math.max(0, TRADE_ROOM_STAGES.findIndex((s) => s.key === currentStage));
+  const effectiveSenderRole = authoritativeRole || roleView;
 
   const displayMessages: TradeRoomMessage[] =
-    messages.length > 0
-      ? messages
+    combinedMessages.length > 0
+      ? combinedMessages
       : [
           {
             id: `preview_1_${activeOrder?.id || 'demo'}`,
@@ -146,7 +237,8 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
             createdByUid: 'preview',
             version: 'v1.0',
             unitPriceUsd: activeOrder ? Number((activeOrder.unitPriceUsd * 1.05).toFixed(2)) : 12.5,
-            incoterm: (activeOrder?.incoterm === 'AIR_EXPRESS' ? 'FOB' : activeOrder?.incoterm) || 'FOB',
+            incoterm:
+              (activeOrder?.incoterm === 'AIR_EXPRESS' ? 'FOB' : activeOrder?.incoterm) || 'FOB',
             leadDays: 28,
             note: isVi ? 'Báo giá cơ sở (Mẫu tham khảo)' : 'Baseline quote (Sample)',
           },
@@ -156,11 +248,15 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     if (!activeOrder || !user) return;
     setBusy(true);
     try {
-      await ensureTradeRoom(activeOrder, user.uid);
+      const result = await ensureTradeRoom(activeOrder, user.uid);
       setStatusNotice(
-        isVi
-          ? 'Đã khởi tạo Phòng Giao dịch bền vững trên Firestore (Chế độ tài chính: Sandbox).'
-          : 'Persistent Firestore Trade Room initialized (Financial mode: Sandbox).',
+        result.created
+          ? isVi
+            ? 'Đã khởi tạo Phòng Giao dịch bền vững trên Firestore (Chế độ tài chính: Sandbox).'
+            : 'Persistent Firestore Trade Room initialized (Financial mode: Sandbox).'
+          : isVi
+            ? 'Phòng đã tồn tại — đã mở lại và giữ nguyên giai đoạn, báo giá và lịch sử cũ.'
+            : 'Room already existed — reopened safely without resetting stage, quotes, or history.',
       );
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : 'Unable to create trade room.');
@@ -170,15 +266,25 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
   };
 
   const handleAdvanceStage = async (stage: TradeRoomStage) => {
-    if (!roomDoc || !user) return;
+    if (!roomDoc || !user || !authoritativeRole) return;
+    if (!canTransitionTradeRoomStage(currentStage, stage, authoritativeRole)) {
+      setStatusNotice(
+        isVi
+          ? 'Chỉ có thể tiến tối đa 2 bước hoặc lùi 1 bước (trừ Quản trị viên nền tảng).'
+          : 'Non-admin roles can advance up to 2 stages or step back 1 stage at a time.',
+      );
+      return;
+    }
     setBusy(true);
     try {
       await updateTradeRoomMeta(
         roomDoc.id,
         { stage },
         user.uid,
-        `Stage transitioned to ${stage} by ${roleView}`,
+        `Stage transitioned from ${currentStage} to ${stage} by ${authoritativeRole}`,
+        { eventType: 'stage_transition' },
       );
+      setStatusNotice(null);
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : 'Stage update denied.');
     } finally {
@@ -186,46 +292,81 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     }
   };
 
-  const handleSendMessage = async () => {
-    const clean = chatInput.trim();
+  const sendMessageWithKey = async (text: string, idempotencyKey: string) => {
+    const clean = text.trim();
     if (!clean) return;
-    if (roomDoc && user) {
+    if (roomDoc && user && authoritativeRole) {
       try {
-        await postTradeRoomMessage(roomDoc.id, user.uid, roleView, clean);
-        setChatInput('');
+        await postTradeRoomMessage(roomDoc.id, user.uid, authoritativeRole, clean, idempotencyKey);
+        setFailedMessages((prev) => prev.filter((item) => item.idempotencyKey !== idempotencyKey));
+        markMessagesRead();
       } catch (err) {
-        setStatusNotice(err instanceof Error ? err.message : 'Send failed.');
+        const msg = err instanceof Error ? err.message : 'Send failed.';
+        setFailedMessages((prev) => {
+          if (prev.some((p) => p.idempotencyKey === idempotencyKey)) return prev;
+          return [...prev, { idempotencyKey, text: clean, error: msg }];
+        });
+        setStatusNotice(
+          isVi
+            ? 'Gửi tin nhắn thất bại — đã đưa vào hàng đợi thử lại (không bị trùng lặp khi gửi lại).'
+            : 'Send failed — queued for safe idempotent retry.',
+        );
       }
       return;
     }
     setMessages((prev) => [
       ...prev,
-      { id: `local_${Date.now()}`, senderUid: user?.uid || 'demo', senderRole: roleView, text: clean },
+      {
+        id: idempotencyKey,
+        senderUid: user?.uid || 'demo',
+        senderRole: effectiveSenderRole,
+        text: clean,
+      },
     ]);
     setAudits((prev) => [
-      { id: `ev_${Date.now()}`, actorUid: user?.uid || 'demo', eventType: 'sandbox_msg', summary: `[Sandbox] ${clean.slice(0, 80)}` },
+      {
+        id: `ev_${Date.now()}`,
+        actorUid: user?.uid || 'demo',
+        eventType: 'sandbox_msg',
+        summary: `[Sandbox] ${clean.slice(0, 80)}`,
+      },
       ...prev,
     ]);
+  };
+
+  const handleSendMessage = async () => {
+    const clean = chatInput.trim();
+    if (!clean) return;
+    const key = makeIdempotencyKey('msg');
     setChatInput('');
+    await sendMessageWithKey(clean, key);
   };
 
   const handleAddQuote = async () => {
     const price = Number(newQuotePrice);
     if (!price || price <= 0) return;
     const nextVersion = `v${displayQuotes.length + 1}.0`;
-    if (roomDoc && user) {
+    if (roomDoc && user && authoritativeRole) {
+      setBusy(true);
       try {
         await addTradeRoomQuoteRevision(roomDoc.id, user.uid, {
           version: nextVersion,
           unitPriceUsd: price,
           incoterm: newQuoteIncoterm,
           leadDays: Number(newQuoteDays) || 21,
-          note: isVi ? `Điều chỉnh bởi ${roleView}` : `Updated by ${roleView}`,
+          note: isVi ? `Điều chỉnh bởi ${authoritativeRole}` : `Updated by ${authoritativeRole}`,
         });
         setNewQuotePrice('');
         setShowQuoteForm(false);
+        setStatusNotice(
+          isVi
+            ? `Đã lưu đồng bộ báo giá ${nextVersion} và nhật ký kiểm toán.`
+            : `Atomically saved quote ${nextVersion} with audit entry.`,
+        );
       } catch (err) {
         setStatusNotice(err instanceof Error ? err.message : 'Failed to save quote revision.');
+      } finally {
+        setBusy(false);
       }
       return;
     }
@@ -254,8 +395,13 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
         { splitOrderTag: splitTag.slice(0, 60), partialShipmentNote: partialNote.slice(0, 300) },
         user.uid,
         `Updated split order / partial shipment schedule`,
+        { eventType: 'split_shipping_updated' },
       );
-      setStatusNotice(isVi ? 'Đã lưu kế hoạch tách đơn & giao hàng từng phần.' : 'Saved split-order & partial shipment schedule.');
+      setStatusNotice(
+        isVi
+          ? 'Đã lưu kế hoạch tách đơn & giao hàng từng phần.'
+          : 'Saved split-order & partial shipment schedule.',
+      );
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : 'Update failed.');
     } finally {
@@ -268,8 +414,13 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     if (!clean) return;
     if (roomDoc && user) {
       try {
-        await updateTradeRoomMeta(roomDoc.id, { disputeStatus: 'opened_sandbox' }, user.uid, `[Sandbox Dispute] ${clean}`);
-        await appendTradeRoomAudit(roomDoc.id, user.uid, 'dispute_sandbox', clean);
+        await updateTradeRoomMeta(
+          roomDoc.id,
+          { disputeStatus: 'opened_sandbox' },
+          user.uid,
+          `[Sandbox Dispute] ${clean}`,
+          { eventType: 'dispute_sandbox' },
+        );
         setDisputeNote('');
       } catch (err) {
         setStatusNotice(err instanceof Error ? err.message : 'Unable to log dispute.');
@@ -277,7 +428,12 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
       return;
     }
     setAudits((prev) => [
-      { id: `d_${Date.now()}`, actorUid: 'demo', eventType: 'dispute_sandbox', summary: `[Sandbox] ${clean}` },
+      {
+        id: `d_${Date.now()}`,
+        actorUid: 'demo',
+        eventType: 'dispute_sandbox',
+        summary: `[Sandbox] ${clean}`,
+      },
       ...prev,
     ]);
     setDisputeNote('');
@@ -300,8 +456,8 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
           </div>
           <p className="text-xs text-slate-600">
             {isVi
-              ? 'Không gian giao dịch 12 giai đoạn có phân quyền theo từng phòng riêng biệt, lịch sử báo giá bất biến và nhật ký kiểm toán. Thanh toán giữ ở chế độ Sandbox.'
-              : 'Permission-isolated 12-stage transaction workspace with immutable quote revisions and audit events. Financial settlements remain Sandbox.'}
+              ? 'Không gian giao dịch 12 giai đoạn có phân quyền theo từng phòng riêng biệt, lưu nguyên tử (transaction/batch), lịch sử báo giá bất biến và nhật ký kiểm toán. Thanh toán giữ ở chế độ Sandbox.'
+              : 'Permission-isolated 12-stage transaction workspace with atomic writes, immutable quote revisions, paginated history, and audit trail. Financial settlements remain Sandbox.'}
           </p>
         </div>
 
@@ -345,11 +501,15 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
           {TRADE_ROOM_STAGES.map((stage, idx) => {
             const done = idx < stageIdx;
             const current = idx === stageIdx;
+            const allowed =
+              !roomDoc ||
+              !authoritativeRole ||
+              canTransitionTradeRoomStage(currentStage, stage.key, authoritativeRole);
             return (
               <button
                 key={stage.key}
                 type="button"
-                disabled={!roomDoc || busy}
+                disabled={!roomDoc || busy || !allowed}
                 onClick={() => handleAdvanceStage(stage.key)}
                 className={`p-2 rounded-lg border text-[10px] font-semibold leading-tight text-center transition-colors ${
                   current
@@ -357,8 +517,18 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
                     : done
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-400'
                       : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
-                } disabled:cursor-default`}
-                title={roomDoc ? (isVi ? 'Chuyển giai đoạn' : 'Set stage') : undefined}
+                } disabled:opacity-60 disabled:cursor-default`}
+                title={
+                  roomDoc
+                    ? allowed
+                      ? isVi
+                        ? 'Chuyển giai đoạn'
+                        : 'Set stage'
+                      : isVi
+                        ? 'Vượt quá giới hạn chuyển bước'
+                        : 'Exceeds allowed stage jump'
+                    : undefined
+                }
               >
                 {isVi ? stage.vi : stage.en}
               </button>
@@ -371,17 +541,42 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
         {/* Conversation */}
         <div className="lg:col-span-5 border border-slate-200 rounded-xl p-3.5 space-y-3 bg-slate-50/40">
           <div className="flex items-center justify-between text-xs font-bold text-[#0F294A]">
-            <span className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={markMessagesRead}
+              className="inline-flex items-center gap-1.5 hover:text-[#1D4ED8]"
+            >
               <MessageSquare className="w-3.5 h-3.5 text-[#1D4ED8]" />
               {isVi ? 'Trao đổi & đàm phán (Bất biến)' : 'Negotiation Thread (Immutable)'}
-            </span>
+              {unreadCount > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 text-[10px] font-mono-num rounded bg-rose-600 text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
             <span className="inline-flex items-center gap-1 text-[10px] font-normal text-slate-500">
               <Users className="w-3 h-3" />
-              {roleView} · <Lock className="w-2.5 h-2.5" />
+              {effectiveSenderRole} · <Lock className="w-2.5 h-2.5" />
             </span>
           </div>
 
-          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+          {hasMoreMessages && roomDoc && (
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={handleLoadOlder}
+              className="w-full py-1.5 text-[11px] font-semibold text-[#1D4ED8] bg-white border border-slate-200 rounded-lg hover:bg-blue-50 inline-flex items-center justify-center gap-1.5"
+            >
+              {loadingOlder && <Loader2 className="w-3 h-3 animate-spin" />}
+              {isVi ? 'Tải thêm tin nhắn cũ hơn' : 'Load older messages'}
+            </button>
+          )}
+
+          <div
+            ref={chatScrollRef}
+            onFocus={markMessagesRead}
+            className="space-y-2 max-h-56 overflow-y-auto pr-1"
+          >
             {displayMessages.map((m) => (
               <div key={m.id} className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 mb-0.5">
@@ -395,11 +590,35 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
             ))}
           </div>
 
+          {failedMessages.length > 0 && (
+            <div className="space-y-1.5">
+              {failedMessages.map((fm) => (
+                <div
+                  key={fm.idempotencyKey}
+                  className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-900 flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">
+                    {isVi ? 'Chưa gửi:' : 'Failed:'} {fm.text}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => sendMessageWithKey(fm.text, fm.idempotencyKey)}
+                    className="shrink-0 inline-flex items-center gap-1 font-semibold text-rose-800 hover:underline"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    {isVi ? 'Gửi lại' : 'Retry'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="flex gap-2">
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
+              onFocus={markMessagesRead}
               onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
               placeholder={isVi ? 'Gửi phản hồi trong phòng...' : 'Send a room message...'}
               className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
@@ -463,8 +682,9 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
               </div>
               <button
                 type="button"
+                disabled={busy}
                 onClick={handleAddQuote}
-                className="w-full py-1.5 text-[11px] font-semibold bg-[#1D4ED8] text-white rounded"
+                className="w-full py-1.5 text-[11px] font-semibold bg-[#1D4ED8] text-white rounded disabled:opacity-60"
               >
                 {isVi ? 'Lưu phiên bản báo giá mới' : 'Save Quote Revision'}
               </button>
@@ -475,8 +695,13 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
             {displayQuotes.map((q) => (
               <div key={q.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
                 <div className="flex items-center justify-between font-mono-num">
-                  <span className="font-bold text-[#1D4ED8]">{q.version}</span>
-                  <span className="font-semibold text-[#0F294A]">{formatMoney(q.unitPriceUsd, currency)}</span>
+                  <span className="font-bold text-[#1D4ED8]">
+                    {q.version}
+                    {roomDoc?.activeQuoteVersion === q.version ? ' · Active' : ''}
+                  </span>
+                  <span className="font-semibold text-[#0F294A]">
+                    {formatMoney(q.unitPriceUsd, currency)}
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600 mt-0.5">
                   {q.incoterm} · {q.leadDays} {isVi ? 'ngày' : 'days'} {q.note ? `· ${q.note}` : ''}

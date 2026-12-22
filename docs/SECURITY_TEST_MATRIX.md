@@ -1,0 +1,18 @@
+# Security Test Matrix (38 Executable Scenarios)
+
+Run in CI via GitHub Actions (`.github/workflows/security-tests.yml`):
+- Java Runtime: **Eclipse Temurin JDK 25**
+- Node.js Runtime: **22 LTS**
+- Firebase CLI: **pinned `firebase-tools@16.0.1`**
+- Config: `/firebase.json` (`host: 127.0.0.1`, `port: 8080`, `singleProjectMode: true`)
+- Isolated Project: `demo-vietsource-test`
+
+| Suite | Count | Coverage |
+|---|---|---|
+| Dirty Dozen (#1–#12) | 12 | Privilege escalation, ghost fields, cross-account PII, unverified admin spoof, fake verification, ID poisoning, orphan products, catalog hijack, escrow shortcut, terminal state reopen, DoW oversized payload, pre-accepted quote on closed RFQ |
+| Extended V4.4–V4.8 (#13–#26) | 14 | Cross-tenant orders, role mutation, verification spoof update, quote price tamper, order amount tamper, factoring self-approval, blanket PO tranche jump, private inquiry message leak, staff escalation, cross-room read, audit log delete, live mode spoof, fake service verification, buying office self-approval |
+| Positive Auth (#27–#30, #38) | 5 | Valid buyer room read, supplier room message, buyer audit append, admin sourcing request update, buyer sandbox service order create |
+| V4.9–V5.4 Enterprise (#31–#37) | 7 | Trade room `senderRole` impersonation, cross-org member injection, partner self-approval, partner self-referral, non-admin commission ledger create, ledger delete (even admin), service order live financial mode spoof |
+| **Total** | **38** | **All 38 implemented as live `assertFails`/`assertSucceeds` assertions in `firestore.rules.test.ts`** |
+
+> Note: The AI Studio container does not include Java (`JAVA_MISSING`), so live Firestore Emulator execution is verified in GitHub Actions rather than inside this container.

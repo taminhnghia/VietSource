@@ -2147,7 +2147,13 @@ service cloud.firestore {
         && incoming().supplierOwnerUid == existing().supplierOwnerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (incoming().financialMode == existing().financialMode || isAdmin());
+        && (incoming().financialMode == existing().financialMode || isAdmin())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'stage', 'splitOrderTag', 'partialShipmentNote', 'activeQuoteVersion', 'disputeStatus', 'updatedAt'
+          ])
+        );
 
       allow delete: if isAdmin() && isValidId(roomId);
 
@@ -2160,7 +2166,11 @@ service cloud.firestore {
           && isTradeRoomParticipant(get(/databases/$(database)/documents/trade_rooms/$(roomId)).data)
           && incoming().senderUid == request.auth.uid
           && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1500
-          && incoming().senderRole in ['buyer', 'supplier', 'admin']
+          && (
+            (incoming().senderRole == 'buyer' && get(/databases/$(database)/documents/trade_rooms/$(roomId)).data.buyerUid == request.auth.uid)
+            || (incoming().senderRole == 'supplier' && get(/databases/$(database)/documents/trade_rooms/$(roomId)).data.supplierOwnerUid == request.auth.uid)
+            || (incoming().senderRole == 'admin' && isAdmin())
+          )
           && incoming().createdAt == request.time;
 
         allow update, delete: if false;
@@ -2200,7 +2210,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 22. /service_listings/{serviceId} — Trade Services Marketplace (V4.8)
+    // 22. /service_listings/{serviceId} — Trade Services Marketplace (V4.8/V5.1)
     // =========================================================================
     match /service_listings/{serviceId} {
       allow get: if isValidId(serviceId);
@@ -2212,7 +2222,9 @@ service cloud.firestore {
         && (incoming().ownerUid == request.auth.uid || isAdmin())
         && (incoming().verifiedByAdmin == false || isAdmin())
         && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 160
-        && incoming().pricingModel in ['fixed_price', 'rfq', 'recurring', 'bundle']
+        && incoming().pricingModel in [
+          'fixed_price', 'rfq', 'recurring', 'bundle', 'hourly', 'retainer', 'milestone', 'commission'
+        ]
         && incoming().priceUsd is number && incoming().priceUsd >= 0 && incoming().priceUsd <= 1000000
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -2268,6 +2280,305 @@ service cloud.firestore {
         (existing().ownerUid == request.auth.uid && existing().status == 'draft')
         || isAdmin()
       );
+    }
+
+    // =========================================================================
+    // 24. /organizations/{orgId} — Enterprise Organizations & Teams (V5.0)
+    // =========================================================================
+    function isValidOrgType(t) {
+      return t in [
+        'buyer_enterprise', 'supplier_manufacturer', 'oem_odm_factory',
+        'cooperative', 'brand_owner', 'trading_company', 'distributor',
+        'exporter', 'sourcing_agent', 'service_provider', 'platform_partner'
+      ];
+    }
+
+    function isValidOrgRole(r) {
+      return r in [
+        'owner', 'admin', 'procurement_lead', 'sales_export', 'finance_sandbox',
+        'qc_inspector', 'logistics_ops', 'compliance_officer', 'member', 'viewer'
+      ];
+    }
+
+    match /organizations/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId) && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(orgId)
+        && incoming().keys().hasAll([
+          'id', 'ownerUid', 'name', 'orgType', 'country', 'verificationStatus',
+          'departments', 'branches', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'ownerUid', 'name', 'orgType', 'country', 'verificationStatus',
+          'departments', 'branches', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == orgId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 160
+        && isValidOrgType(incoming().orgType)
+        && incoming().country is string && incoming().country.size() >= 2 && incoming().country.size() <= 80
+        && (incoming().verificationStatus == 'unverified_demo' || isAdmin())
+        && incoming().departments is list && incoming().departments.size() <= 20
+        && incoming().branches is list && incoming().branches.size() <= 20
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orgId)
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (incoming().verificationStatus == existing().verificationStatus || isAdmin())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(orgId);
+
+      match /members/{memberId} {
+        allow get, list: if isSignedIn() && isValidId(orgId) && (
+          get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+          || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(orgId) && isValidId(memberId)
+          && (
+            get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+            || isAdmin()
+          )
+          && isValidOrgRole(incoming().role)
+          && incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 180
+          && incoming().status in ['invited', 'active', 'revoked']
+          && incoming().createdAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(orgId) && isValidId(memberId)
+          && (
+            get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+            || isAdmin()
+          )
+          && isValidOrgRole(incoming().role)
+          && incoming().status in ['invited', 'active', 'revoked']
+          && incoming().createdAt == existing().createdAt;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(orgId) && isValidId(memberId)
+          && (
+            get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+            || isAdmin()
+          );
+      }
+    }
+
+    // =========================================================================
+    // 25. /procurement_requisitions/{reqId} — Global Procurement Center (V5.0)
+    // =========================================================================
+    match /procurement_requisitions/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        resource.data.requesterUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.requesterUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(reqId)
+        && incoming().keys().hasAll([
+          'id', 'orgId', 'requesterUid', 'title', 'department', 'budgetUsd',
+          'currency', 'status', 'linesCount', 'splitAwardEnabled', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'orgId', 'requesterUid', 'title', 'department', 'budgetUsd',
+          'currency', 'status', 'linesCount', 'splitAwardEnabled', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == reqId
+        && isValidId(incoming().orgId)
+        && incoming().requesterUid == request.auth.uid
+        && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 180
+        && incoming().budgetUsd is number && incoming().budgetUsd >= 0 && incoming().budgetUsd <= 50000000
+        && incoming().linesCount is number && incoming().linesCount >= 1 && incoming().linesCount <= 50
+        && incoming().splitAwardEnabled is bool
+        && incoming().status in ['draft', 'pending_approval']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reqId)
+        && incoming().id == existing().id
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().requesterUid == request.auth.uid
+            && incoming().status in ['draft', 'pending_approval', 'cancelled']
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // =========================================================================
+    // 26. /service_orders/{serviceOrderId} — Trade Services Execution (V5.1)
+    // =========================================================================
+    function isValidServiceStage(s) {
+      return s in [
+        'requested', 'qualified', 'quoted', 'accepted', 'scheduled',
+        'in_progress', 'deliverable_submitted', 'completed', 'cancelled'
+      ];
+    }
+
+    match /service_orders/{serviceOrderId} {
+      allow get: if isSignedIn() && isValidId(serviceOrderId) && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.providerOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid
+        || resource.data.providerOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(serviceOrderId)
+        && incoming().id == serviceOrderId
+        && incoming().buyerUid == request.auth.uid
+        && isValidId(incoming().providerOwnerUid)
+        && incoming().stage == 'requested'
+        && (incoming().financialMode == 'sandbox_disabled' || isAdmin())
+        && incoming().estimatedFeeUsd is number && incoming().estimatedFeeUsd >= 0 && incoming().estimatedFeeUsd <= 1000000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(serviceOrderId)
+        && (
+          existing().buyerUid == request.auth.uid
+          || existing().providerOwnerUid == request.auth.uid
+          || isAdmin()
+        )
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().providerOwnerUid == existing().providerOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && (incoming().financialMode == existing().financialMode || isAdmin())
+        && isValidServiceStage(incoming().stage)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(serviceOrderId);
+    }
+
+    // =========================================================================
+    // 27. /partners/{partnerId} — Agent & Partner Network (V5.2)
+    // =========================================================================
+    match /partners/{partnerId} {
+      allow get: if isSignedIn() && isValidId(partnerId) && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(partnerId)
+        && incoming().id == partnerId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().partnerType in [
+          'sourcing_agent', 'trade_broker', 'sales_rep', 'referral_partner',
+          'regional_distributor', 'industry_association', 'buying_office',
+          'export_consultant', 'logistics_partner'
+        ]
+        && (incoming().approvalStatus == 'pending' || isAdmin())
+        && incoming().commissionRatePct is number && incoming().commissionRatePct >= 0 && incoming().commissionRatePct <= 25
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(partnerId)
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().approvalStatus == existing().approvalStatus
+            && incoming().commissionRatePct == existing().commissionRatePct
+          )
+        )
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(partnerId);
+    }
+
+    // =========================================================================
+    // 28. /partner_referrals/{referralId} — Lead Registration & Anti-Self-Ref (V5.2)
+    // =========================================================================
+    match /partner_referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId) && (
+        resource.data.partnerOwnerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.partnerOwnerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(referralId)
+        && incoming().id == referralId
+        && incoming().partnerOwnerUid == request.auth.uid
+        && incoming().referredOwnerUid != request.auth.uid
+        && incoming().status == 'registered'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(referralId)
+        && (isAdmin() || (
+          existing().partnerOwnerUid == request.auth.uid
+          && incoming().status in ['registered', 'qualified', 'disputed']
+        ))
+        && incoming().id == existing().id
+        && incoming().partnerOwnerUid == existing().partnerOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(referralId);
+    }
+
+    // =========================================================================
+    // 29. /commission_ledger/{entryId} — Sandbox Commission Ledger (V5.2)
+    // =========================================================================
+    match /commission_ledger/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (
+        resource.data.partnerOwnerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.partnerOwnerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isAdmin()
+        && incoming().payoutMode == 'sandbox_disabled'
+        && incoming().amountUsd is number && incoming().amountUsd >= 0 && incoming().amountUsd <= 500000
+        && incoming().status in ['pending_sandbox', 'approved_sandbox', 'reversed', 'disputed']
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(entryId)
+        && incoming().payoutMode == 'sandbox_disabled'
+        && incoming().status in ['pending_sandbox', 'approved_sandbox', 'reversed', 'disputed']
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
     }
   }
 }

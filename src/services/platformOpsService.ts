@@ -7,12 +7,44 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 export type SourcingRequestKind = 'supplier_onboarding' | 'buyer_profile' | 'buying_office';
-export type ServicePricingModel = 'fixed_price' | 'rfq' | 'recurring' | 'bundle';
+export type ServicePricingModel =
+  | 'fixed_price'
+  | 'rfq'
+  | 'recurring'
+  | 'bundle'
+  | 'hourly'
+  | 'retainer'
+  | 'milestone'
+  | 'commission';
+
+export type ServiceOrderStage =
+  | 'requested'
+  | 'qualified'
+  | 'quoted'
+  | 'accepted'
+  | 'scheduled'
+  | 'in_progress'
+  | 'deliverable_submitted'
+  | 'completed'
+  | 'cancelled';
+
+export const SERVICE_ORDER_STAGES: { key: ServiceOrderStage; vi: string; en: string }[] = [
+  { key: 'requested', vi: '1. Yêu cầu', en: '1. Requested' },
+  { key: 'qualified', vi: '2. Sàng lọc', en: '2. Qualified' },
+  { key: 'quoted', vi: '3. Báo giá', en: '3. Quoted' },
+  { key: 'accepted', vi: '4. Chấp nhận', en: '4. Accepted' },
+  { key: 'scheduled', vi: '5. Lên lịch', en: '5. Scheduled' },
+  { key: 'in_progress', vi: '6. Triển khai', en: '6. In Progress' },
+  { key: 'deliverable_submitted', vi: '7. Nộp báo cáo', en: '7. Deliverable' },
+  { key: 'completed', vi: '8. Hoàn tất', en: '8. Completed' },
+  { key: 'cancelled', vi: '9. Đã hủy', en: '9. Cancelled' },
+];
 
 export interface SourcingRequestRecord {
   id: string;
@@ -43,8 +75,52 @@ export interface TradeServiceListing {
   updatedAt?: unknown;
 }
 
+export interface ServiceOrderRecord {
+  id: string;
+  serviceId: string;
+  serviceTitle: string;
+  attachedOrderCode: string;
+  buyerUid: string;
+  providerOwnerUid: string;
+  providerName: string;
+  stage: ServiceOrderStage;
+  scheduledDate: string;
+  estimatedFeeUsd: number;
+  financialMode: 'sandbox_disabled';
+  deliverableNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 const safeId = (prefix: string) =>
   `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+const SERVICE_STAGE_ORDER: ServiceOrderStage[] = [
+  'requested',
+  'qualified',
+  'quoted',
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'deliverable_submitted',
+  'completed',
+];
+
+/**
+ * Validates forward/cancel transitions for the 9-stage Trade Services execution workflow.
+ */
+export function canTransitionServiceStage(
+  current: ServiceOrderStage,
+  target: ServiceOrderStage,
+): boolean {
+  if (current === target) return true;
+  if (current === 'completed' || current === 'cancelled') return false;
+  if (target === 'cancelled') return true;
+  const fromIdx = SERVICE_STAGE_ORDER.indexOf(current);
+  const toIdx = SERVICE_STAGE_ORDER.indexOf(target);
+  if (fromIdx < 0 || toIdx < 0) return false;
+  return toIdx === fromIdx + 1;
+}
 
 export async function saveSourcingRequest(params: {
   id?: string;
@@ -114,6 +190,58 @@ export async function fetchPublicServiceListings(): Promise<TradeServiceListing[
     const q = query(collection(db, 'service_listings'), orderBy('createdAt', 'desc'), limit(40));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as TradeServiceListing);
+  } catch {
+    return [];
+  }
+}
+
+export async function createServiceOrder(params: {
+  serviceId: string;
+  serviceTitle: string;
+  attachedOrderCode: string;
+  buyerUid: string;
+  providerOwnerUid: string;
+  providerName: string;
+  scheduledDate: string;
+  estimatedFeeUsd: number;
+}): Promise<string> {
+  const id = safeId('so');
+  await setDoc(doc(db, 'service_orders', id), {
+    id,
+    serviceId: params.serviceId.slice(0, 100),
+    serviceTitle: params.serviceTitle.slice(0, 160),
+    attachedOrderCode: params.attachedOrderCode.slice(0, 60),
+    buyerUid: params.buyerUid,
+    providerOwnerUid: params.providerOwnerUid,
+    providerName: params.providerName.slice(0, 120),
+    stage: 'requested',
+    scheduledDate: params.scheduledDate.slice(0, 30),
+    estimatedFeeUsd: Math.max(0, Number(params.estimatedFeeUsd) || 0),
+    financialMode: 'sandbox_disabled',
+    deliverableNote: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return id;
+}
+
+export async function advanceServiceOrderStage(
+  serviceOrderId: string,
+  nextStage: ServiceOrderStage,
+  deliverableNote?: string,
+): Promise<void> {
+  await updateDoc(doc(db, 'service_orders', serviceOrderId), {
+    stage: nextStage,
+    ...(deliverableNote !== undefined ? { deliverableNote: deliverableNote.slice(0, 400) } : {}),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function fetchMyServiceOrders(uid: string): Promise<ServiceOrderRecord[]> {
+  try {
+    const q = query(collection(db, 'service_orders'), where('buyerUid', '==', uid), limit(25));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ServiceOrderRecord);
   } catch {
     return [];
   }

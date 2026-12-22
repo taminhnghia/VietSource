@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -54,11 +55,18 @@ async function createServer() {
     });
   });
 
+  const httpServer = http.createServer(app);
+
   // In development, mount Vite middleware; in production serve built dist/
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
+    const enableLocalHmr = process.env.ENABLE_LOCAL_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: enableLocalHmr ? { server: httpServer } : false,
+        watch: enableLocalHmr ? {} : null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -72,7 +80,7 @@ async function createServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`VietSource Global v${APP_VERSION} listening on http://0.0.0.0:${PORT}`);
   });
 }

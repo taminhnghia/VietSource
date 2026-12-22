@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 
 export const APP_VERSION = '4.8.0';
 export const APP_RELEASE_DATE = '22/12/2026';
-export const APP_CODENAME = 'Global Trade Operating Platform V4.8 (V4.9 RC)';
+export const APP_CODENAME = 'Enterprise Global Trade Operating System (V4.9 RC2)';
 
 export const ALLOWED_CATEGORIES = [
   'agri_coffee',
@@ -16,10 +16,12 @@ export const ALLOWED_CATEGORIES = [
 
 export const ALLOWED_INCOTERMS = ['FOB', 'CIF', 'DDP', 'EXW'] as const;
 export const ALLOWED_LANGS = ['vi', 'en', 'zh', 'ja', 'ko'] as const;
+export const ALLOWED_AI_MODELS = ['gemini-helium', 'gemini-2.5-flash'] as const;
 
 export type ValidCategory = (typeof ALLOWED_CATEGORIES)[number];
 export type ValidIncoterm = (typeof ALLOWED_INCOTERMS)[number];
 export type ValidLang = (typeof ALLOWED_LANGS)[number];
+export type AllowedAiModel = (typeof ALLOWED_AI_MODELS)[number];
 
 export interface ValidatedSourcingBrief {
   category: ValidCategory;
@@ -71,109 +73,162 @@ export const SOURCING_SCHEMA = {
   ],
 };
 
-// Sliding-window rate limit (per IP/user) + daily usage guard
-const rateWindowMap = new Map<string, number[]>();
-const dailyQuotaMap = new Map<string, { day: string; count: number }>();
-const RATE_LIMIT_MAX = 15;
-const RATE_WINDOW_MS = 60_000;
-const DAILY_QUOTA_DEFAULT = Number(process.env.AI_DAILY_LIMIT_PER_USER) || 50;
-const AI_TIMEOUT_MS = 18_000;
-
-export function checkRateAndQuota(key: string): {
+/**
+ * Pluggable quota store interface so serverless deployments can swap in
+ * distributed Redis/Upstash/Firestore counters without altering handler logic.
+ */
+export interface QuotaCheckResult {
   allowed: boolean;
   reason?: 'RATE_LIMITED' | 'DAILY_QUOTA_EXCEEDED';
   retryAfterSec: number;
   remainingToday: number;
-} {
-  const now = Date.now();
-  const timestamps = (rateWindowMap.get(key) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
-  if (timestamps.length >= RATE_LIMIT_MAX) {
-    const retryAfterSec = Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - timestamps[0])) / 1000));
-    return { allowed: false, reason: 'RATE_LIMITED', retryAfterSec, remainingToday: 0 };
-  }
+}
 
-  const today = new Date().toISOString().slice(0, 10);
-  const existingDaily = dailyQuotaMap.get(key);
-  const dailyCount = existingDaily && existingDaily.day === today ? existingDaily.count : 0;
-  if (dailyCount >= DAILY_QUOTA_DEFAULT) {
+export interface QuotaStore {
+  checkAndConsume(key: string): QuotaCheckResult;
+  readonly isDistributed: boolean;
+}
+
+const RATE_LIMIT_MAX = 15;
+const RATE_WINDOW_MS = 60_000;
+const AI_TIMEOUT_MS = 18_000;
+
+export class InMemoryQuotaStore implements QuotaStore {
+  readonly isDistributed = false;
+  private rateWindowMap = new Map<string, number[]>();
+  private dailyQuotaMap = new Map<string, { day: string; count: number }>();
+
+  constructor(private dailyLimit: number = Number(process.env.AI_DAILY_LIMIT_PER_USER) || 30) {}
+
+  checkAndConsume(key: string): QuotaCheckResult {
+    const now = Date.now();
+    const timestamps = (this.rateWindowMap.get(key) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
+    if (timestamps.length >= RATE_LIMIT_MAX) {
+      const retryAfterSec = Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - timestamps[0])) / 1000));
+      return { allowed: false, reason: 'RATE_LIMITED', retryAfterSec, remainingToday: 0 };
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const existingDaily = this.dailyQuotaMap.get(key);
+    const dailyCount = existingDaily && existingDaily.day === today ? existingDaily.count : 0;
+    if (dailyCount >= this.dailyLimit) {
+      return {
+        allowed: false,
+        reason: 'DAILY_QUOTA_EXCEEDED',
+        retryAfterSec: 3600,
+        remainingToday: 0,
+      };
+    }
+
+    timestamps.push(now);
+    this.rateWindowMap.set(key, timestamps);
+    this.dailyQuotaMap.set(key, { day: today, count: dailyCount + 1 });
+
     return {
-      allowed: false,
-      reason: 'DAILY_QUOTA_EXCEEDED',
-      retryAfterSec: 3600,
-      remainingToday: 0,
+      allowed: true,
+      retryAfterSec: 0,
+      remainingToday: Math.max(0, this.dailyLimit - (dailyCount + 1)),
     };
   }
-
-  timestamps.push(now);
-  rateWindowMap.set(key, timestamps);
-  dailyQuotaMap.set(key, { day: today, count: dailyCount + 1 });
-
-  return {
-    allowed: true,
-    retryAfterSec: 0,
-    remainingToday: Math.max(0, DAILY_QUOTA_DEFAULT - (dailyCount + 1)),
-  };
 }
 
-function getSafeString(val: unknown, maxLen: number, fallback = ''): string {
-  if (typeof val !== 'string') return fallback;
-  return val.trim().slice(0, maxLen);
+let activeQuotaStore: QuotaStore = new InMemoryQuotaStore();
+
+export function setQuotaStore(store: QuotaStore): void {
+  activeQuotaStore = store;
 }
 
-function getSafeNumber(val: unknown, min: number, max: number): number {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
-  return Math.min(max, Math.max(min, val));
+export function checkRateAndQuota(key: string): QuotaCheckResult {
+  return activeQuotaStore.checkAndConsume(key);
 }
 
-function getSafeStringList(val: unknown, maxItems: number, maxLen: number): string[] {
-  if (!Array.isArray(val)) return [];
-  return val
-    .filter((item): item is string => typeof item === 'string')
-    .map((item) => item.trim().slice(0, maxLen))
-    .filter((item) => item.length > 0)
-    .slice(0, maxItems);
+export function resolveConfiguredAiModel(): AllowedAiModel {
+  const requested = (process.env.AI_MODEL || '').trim();
+  if ((ALLOWED_AI_MODELS as readonly string[]).includes(requested)) {
+    return requested as AllowedAiModel;
+  }
+  return 'gemini-helium';
+}
+
+export function isPaidAiEnabled(): boolean {
+  // Strictly disabled by default in public demo deployments unless explicitly opted in.
+  return process.env.AI_ENABLED === 'true';
+}
+
+function isStrictBoundedString(val: unknown, maxLen: number): val is string {
+  return typeof val === 'string' && val.length <= maxLen;
+}
+
+function isStrictStringArray(val: unknown, maxItems: number, maxLen: number): val is string[] {
+  return (
+    Array.isArray(val) &&
+    val.length <= maxItems &&
+    val.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= maxLen)
+  );
 }
 
 /**
- * Runtime schema validator for untrusted AI JSON output.
- * Never passes malformed or out-of-range fields to clients.
+ * Strict runtime schema validator for untrusted AI JSON output.
+ * Rejects malformed booleans, numbers, arrays, and unknown enums instead of silently coercing.
  */
 export function validateAiSourcingOutput(raw: unknown): ValidatedSourcingBrief | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
 
-  const rawCategory = getSafeString(obj.category, 40, 'unknown');
-  const category: ValidCategory = (ALLOWED_CATEGORIES as readonly string[]).includes(rawCategory)
-    ? (rawCategory as ValidCategory)
-    : 'unknown';
-
-  const rawIncoterm = getSafeString(obj.preferredIncoterm, 10, 'FOB').toUpperCase();
-  const preferredIncoterm: ValidIncoterm = (ALLOWED_INCOTERMS as readonly string[]).includes(rawIncoterm)
-    ? (rawIncoterm as ValidIncoterm)
-    : 'FOB';
+  if (
+    typeof obj.category !== 'string' ||
+    !(ALLOWED_CATEGORIES as readonly string[]).includes(obj.category)
+  ) {
+    return null;
+  }
+  if (
+    typeof obj.preferredIncoterm !== 'string' ||
+    !(ALLOWED_INCOTERMS as readonly string[]).includes(obj.preferredIncoterm.toUpperCase())
+  ) {
+    return null;
+  }
+  if (typeof obj.oemOdmRequired !== 'boolean') {
+    return null;
+  }
+  if (
+    typeof obj.quantity !== 'number' ||
+    !Number.isFinite(obj.quantity) ||
+    obj.quantity < 0 ||
+    obj.quantity > 10_000_000
+  ) {
+    return null;
+  }
+  if (
+    typeof obj.targetPriceUsd !== 'number' ||
+    !Number.isFinite(obj.targetPriceUsd) ||
+    obj.targetPriceUsd < 0 ||
+    obj.targetPriceUsd > 1_000_000
+  ) {
+    return null;
+  }
+  if (!isStrictStringArray(obj.productKeywords, 12, 48)) return null;
+  if (!isStrictStringArray(obj.requiredCertifications, 10, 40)) return null;
+  if (!isStrictBoundedString(obj.specifications, 400)) return null;
+  if (!isStrictBoundedString(obj.unit, 30) || !obj.unit.trim()) return null;
+  if (!isStrictBoundedString(obj.destinationCountry, 80)) return null;
+  if (!isStrictBoundedString(obj.deliveryDeadline, 60)) return null;
+  if (!isStrictBoundedString(obj.summaryVi, 400) || !obj.summaryVi.trim()) return null;
+  if (!isStrictBoundedString(obj.summaryEn, 400) || !obj.summaryEn.trim()) return null;
 
   return {
-    category,
-    productKeywords: getSafeStringList(obj.productKeywords, 12, 48),
-    specifications: getSafeString(obj.specifications, 400),
-    quantity: getSafeNumber(obj.quantity, 0, 10_000_000),
-    unit: getSafeString(obj.unit, 30, 'pcs') || 'pcs',
-    targetPriceUsd: getSafeNumber(obj.targetPriceUsd, 0, 1_000_000),
-    destinationCountry: getSafeString(obj.destinationCountry, 80),
-    deliveryDeadline: getSafeString(obj.deliveryDeadline, 60),
-    requiredCertifications: getSafeStringList(obj.requiredCertifications, 10, 40),
-    oemOdmRequired: Boolean(obj.oemOdmRequired),
-    preferredIncoterm,
-    summaryVi: getSafeString(
-      obj.summaryVi,
-      400,
-      'Đã trích xuất yêu cầu thu mua từ mô tả của bạn.',
-    ),
-    summaryEn: getSafeString(
-      obj.summaryEn,
-      400,
-      'Structured sourcing brief extracted from your input.',
-    ),
+    category: obj.category as ValidCategory,
+    productKeywords: obj.productKeywords.map((s) => s.trim()),
+    specifications: obj.specifications.trim(),
+    quantity: obj.quantity,
+    unit: obj.unit.trim(),
+    targetPriceUsd: obj.targetPriceUsd,
+    destinationCountry: obj.destinationCountry.trim(),
+    deliveryDeadline: obj.deliveryDeadline.trim(),
+    requiredCertifications: obj.requiredCertifications.map((s) => s.trim()),
+    oemOdmRequired: obj.oemOdmRequired,
+    preferredIncoterm: obj.preferredIncoterm.toUpperCase() as ValidIncoterm,
+    summaryVi: obj.summaryVi.trim(),
+    summaryEn: obj.summaryEn.trim(),
   };
 }
 
@@ -194,9 +249,14 @@ export function buildHealthPayload() {
     service: 'VietSource Global API',
     version: APP_VERSION,
     releaseDate: APP_RELEASE_DATE,
-    environment: process.env.APP_ENV || process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
-    aiSourcingConfigured: Boolean(getGeminiClient()),
-    aiAuthRequired: process.env.AI_REQUIRE_AUTH === 'true',
+    environment:
+      process.env.APP_ENV || process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
+    aiEnabledFlag: isPaidAiEnabled(),
+    aiSourcingConfigured: isPaidAiEnabled() && Boolean(getGeminiClient()),
+    aiModelConfigured: resolveConfiguredAiModel(),
+    aiAuthRequired: process.env.AI_ALLOW_ANONYMOUS !== 'true',
+    aiEmailVerificationRequired: process.env.AI_REQUIRE_VERIFIED_EMAIL === 'true',
+    quotaStoreDistributed: activeQuotaStore.isDistributed,
     paymentsMode: 'sandbox_disabled',
     timestamp: new Date().toISOString(),
   };
@@ -208,20 +268,25 @@ export function buildVersionPayload() {
     semver: APP_VERSION,
     releaseDate: APP_RELEASE_DATE,
     codename: APP_CODENAME,
-    releaseCandidate: 'v4.9.0-rc.1',
+    releaseCandidate: 'v4.9.0-rc.2',
   };
 }
 
 export async function verifyOptionalFirebaseBearerToken(
   authHeader: string | undefined,
-): Promise<{ uid: string | null; email: string | null; verified: boolean }> {
+): Promise<{
+  uid: string | null;
+  email: string | null;
+  authenticated: boolean;
+  emailVerified: boolean;
+}> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return { uid: null, email: null, verified: false };
+    return { uid: null, email: null, authenticated: false, emailVerified: false };
   }
   const idToken = authHeader.slice('Bearer '.length).trim();
   const webApiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
   if (!idToken || idToken.length < 40 || !webApiKey) {
-    return { uid: null, email: null, verified: false };
+    return { uid: null, email: null, authenticated: false, emailVerified: false };
   }
 
   try {
@@ -237,19 +302,24 @@ export async function verifyOptionalFirebaseBearerToken(
       },
     );
     clearTimeout(timer);
-    if (!resp.ok) return { uid: null, email: null, verified: false };
+    if (!resp.ok) {
+      return { uid: null, email: null, authenticated: false, emailVerified: false };
+    }
     const data = (await resp.json()) as {
       users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
     };
     const user = data.users?.[0];
-    if (!user?.localId) return { uid: null, email: null, verified: false };
+    if (!user?.localId) {
+      return { uid: null, email: null, authenticated: false, emailVerified: false };
+    }
     return {
       uid: user.localId,
       email: user.email || null,
-      verified: Boolean(user.emailVerified),
+      authenticated: true,
+      emailVerified: Boolean(user.emailVerified),
     };
   } catch {
-    return { uid: null, email: null, verified: false };
+    return { uid: null, email: null, authenticated: false, emailVerified: false };
   }
 }
 
@@ -282,16 +352,44 @@ export async function handleAiSourcingRequest(params: {
     };
   }
 
-  const requireAuth = process.env.AI_REQUIRE_AUTH === 'true';
+  // Disabled by default in public demo deployments to prevent unbudgeted paid AI usage
+  if (!isPaidAiEnabled()) {
+    return {
+      status: 503,
+      body: {
+        error: 'AI_DISABLED_DEMO',
+        fallbackRecommended: true,
+        message: isVi
+          ? 'Chế độ Demo công khai đang khóa gọi AI trả phí theo mặc định (AI_ENABLED=false). Hãy sử dụng nút "Lọc bằng quy tắc đa ngôn ngữ (không dùng AI)" để đối chiếu trực tiếp danh mục.'
+          : 'Paid AI calls are disabled by default in public demo mode (AI_ENABLED=false). Use the deterministic multilingual rule matcher below instead.',
+      },
+    };
+  }
+
+  const allowAnonymous = process.env.AI_ALLOW_ANONYMOUS === 'true';
+  const requireVerifiedEmail = process.env.AI_REQUIRE_VERIFIED_EMAIL === 'true';
   const tokenInfo = await verifyOptionalFirebaseBearerToken(params.authHeader);
-  if (requireAuth && !tokenInfo.uid) {
+
+  if (!allowAnonymous && !tokenInfo.authenticated) {
     return {
       status: 401,
       body: {
         error: 'AUTH_REQUIRED',
         message: isVi
-          ? 'Vui lòng đăng nhập để sử dụng AI Tìm nguồn (hoặc dùng nút Lọc theo quy tắc không cần đăng nhập).'
-          : 'Please sign in to use AI Sourcing (or use the non-AI rule matcher without signing in).',
+          ? 'Vui lòng đăng nhập tài khoản để sử dụng AI Tìm nguồn trả phí (hoặc dùng nút lọc quy tắc miễn phí bên dưới).'
+          : 'Please sign in before invoking paid AI Sourcing (or use the free rule-based matcher below).',
+      },
+    };
+  }
+
+  if (requireVerifiedEmail && tokenInfo.authenticated && !tokenInfo.emailVerified) {
+    return {
+      status: 403,
+      body: {
+        error: 'EMAIL_NOT_VERIFIED',
+        message: isVi
+          ? 'Vui lòng xác minh địa chỉ email trước khi gọi AI Tìm nguồn.'
+          : 'Please verify your email address before calling AI Sourcing.',
       },
     };
   }
@@ -322,12 +420,15 @@ export async function handleAiSourcingRequest(params: {
       status: 503,
       body: {
         error: 'AI_NOT_CONFIGURED',
+        fallbackRecommended: true,
         message: isVi
-          ? 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Hãy dùng nút "Lọc bằng quy tắc từ khóa (không dùng AI)" để đối chiếu trực tiếp danh mục thật.'
-          : 'GEMINI_API_KEY is not configured on the server. Use the explicit non-AI keyword matcher below to filter real catalog records.',
+          ? 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Hãy dùng nút "Lọc bằng quy tắc đa ngôn ngữ (không dùng AI)" để đối chiếu trực tiếp danh mục.'
+          : 'GEMINI_API_KEY is not configured on the server. Use the explicit non-AI multilingual matcher below.',
       },
     };
   }
+
+  const model = resolveConfiguredAiModel();
 
   try {
     const systemInstruction = [
@@ -346,7 +447,7 @@ export async function handleAiSourcingRequest(params: {
     });
 
     const aiPromise = ai.interactions.create({
-      model: 'gemini-helium',
+      model,
       input: rawPrompt,
       system_instruction: systemInstruction,
       response_format: {
@@ -382,8 +483,8 @@ export async function handleAiSourcingRequest(params: {
         body: {
           error: 'AI_SCHEMA_INVALID',
           message: isVi
-            ? 'Kết quả AI không đạt kiểm định cấu trúc dữ liệu. Hãy thử lọc bằng quy tắc từ khóa.'
-            : 'AI output failed runtime schema validation. Please use the rule-based matcher.',
+            ? 'Kết quả AI không đạt kiểm định cấu trúc dữ liệu nghiêm ngặt. Hãy thử lọc bằng quy tắc từ khóa.'
+            : 'AI output failed strict runtime schema validation. Please use the rule-based matcher.',
         },
       };
     }
@@ -391,10 +492,12 @@ export async function handleAiSourcingRequest(params: {
     return {
       status: 200,
       body: {
-        source: 'gemini-helium-server',
+        source: `${model}-server`,
         extracted: validated,
         remainingToday: rate.remainingToday,
-        authenticated: Boolean(tokenInfo.uid),
+        authenticated: tokenInfo.authenticated,
+        emailVerified: tokenInfo.emailVerified,
+        quotaDistributed: activeQuotaStore.isDistributed,
         processedAt: new Date().toISOString(),
       },
     };

@@ -1,13 +1,17 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
+  startAfter,
+  writeBatch,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { EscrowOrder, Incoterm } from '../types';
@@ -67,6 +71,8 @@ export interface TradeRoomMessage {
   senderName?: string;
   text: string;
   createdAt?: unknown;
+  localStatus?: 'sent' | 'pending' | 'failed';
+  idempotencyKey?: string;
 }
 
 export interface TradeRoomQuoteRevision {
@@ -88,6 +94,14 @@ export interface TradeRoomAuditEvent {
   createdAt?: unknown;
 }
 
+export interface TradeRoomMessagePage {
+  messages: TradeRoomMessage[];
+  oldestCursor: QueryDocumentSnapshot | null;
+  hasMore: boolean;
+}
+
+export const TRADE_ROOM_PAGE_SIZE = 50;
+
 function safeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
 }
@@ -96,13 +110,20 @@ export function deriveRoomIdForOrder(orderId: string): string {
   return `room_${safeId(orderId)}`;
 }
 
+export function makeIdempotencyKey(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+  return `${safeId(prefix)}_${Date.now()}_${rand}`.slice(0, 96);
+}
+
 export function deriveStageFromOrder(order: EscrowOrder | undefined): TradeRoomStage {
   if (!order) return 'negotiation';
   switch (order.status) {
     case 'pending_deposit':
       return 'payment_sandbox';
     case 'escrow_funded':
-      return 'production';
     case 'in_production':
       return 'production';
     case 'shipped':
@@ -118,84 +139,201 @@ export function deriveStageFromOrder(order: EscrowOrder | undefined): TradeRoomS
   }
 }
 
-export async function ensureTradeRoom(order: EscrowOrder, actorUid: string): Promise<string> {
-  const roomId = deriveRoomIdForOrder(order.id);
-  const roomRef = doc(db, 'trade_rooms', roomId);
-  await setDoc(roomRef, {
-    id: roomId,
-    orderId: safeId(order.id),
-    orderCode: order.orderCode.slice(0, 40),
-    buyerUid: safeId(order.buyerUid),
-    buyerName: order.buyerName.slice(0, 120),
-    supplierId: safeId(order.supplierId),
-    supplierOwnerUid: safeId(order.supplierOwnerUid),
-    supplierName: order.supplierName.slice(0, 160),
-    stage: deriveStageFromOrder(order),
-    financialMode: 'sandbox_disabled',
-    splitOrderTag: '',
-    partialShipmentNote: '',
-    activeQuoteVersion: 'v1.0',
-    disputeStatus: order.status === 'disputed' ? 'opened_sandbox' : 'none',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  await appendTradeRoomAudit(roomId, actorUid, 'room_initialized', `Room opened for order ${order.orderCode} (Sandbox mode)`);
-  return roomId;
+export function getStageIndex(stage: TradeRoomStage): number {
+  return TRADE_ROOM_STAGES.findIndex((s) => s.key === stage);
 }
 
+/**
+ * Prevents jumping arbitrarily across locked terminal states or skipping more than 2 stages
+ * forward in non-admin workflows. Admins may intervene on any valid stage.
+ */
+export function canTransitionTradeRoomStage(
+  current: TradeRoomStage,
+  target: TradeRoomStage,
+  role: 'buyer' | 'supplier' | 'admin',
+): boolean {
+  if (current === target) return true;
+  if (role === 'admin') return true;
+  const fromIdx = getStageIndex(current);
+  const toIdx = getStageIndex(target);
+  if (fromIdx < 0 || toIdx < 0) return false;
+  // Terminal review cannot be moved backward by non-admins
+  if (current === 'review' && toIdx < fromIdx) return false;
+  // Allow moving forward up to 2 stages or stepping back 1 stage before completion
+  if (current === 'completion' && target !== 'review') return false;
+  return toIdx >= fromIdx - 1 && toIdx <= fromIdx + 2;
+}
+
+/**
+ * Derives the authoritative participant role for messaging/audits strictly from order ownership,
+ * never trusting a client-side role toggle preview.
+ */
+export function resolveTradeRoomRole(
+  order: EscrowOrder | undefined,
+  uid: string | undefined,
+  isAdminUser: boolean,
+): 'buyer' | 'supplier' | 'admin' | null {
+  if (!order || !uid) return null;
+  if (order.buyerUid === uid) return 'buyer';
+  if (order.supplierOwnerUid === uid) return 'supplier';
+  if (isAdminUser) return 'admin';
+  return null;
+}
+
+/**
+ * Idempotent create-if-absent using a Firestore transaction.
+ * Reopening an existing Trade Room NEVER resets stage, activeQuoteVersion,
+ * disputeStatus, splitOrderTag, partialShipmentNote, participants, or createdAt.
+ */
+export async function ensureTradeRoom(
+  order: EscrowOrder,
+  actorUid: string,
+): Promise<{ roomId: string; created: boolean }> {
+  const roomId = deriveRoomIdForOrder(order.id);
+  const roomRef = doc(db, 'trade_rooms', roomId);
+  const auditRef = doc(db, 'trade_rooms', roomId, 'audit_events', `ev_init_${safeId(order.id)}`);
+
+  const created = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (snap.exists()) {
+      return false;
+    }
+
+    tx.set(roomRef, {
+      id: roomId,
+      orderId: safeId(order.id),
+      orderCode: order.orderCode.slice(0, 40),
+      buyerUid: safeId(order.buyerUid),
+      buyerName: order.buyerName.slice(0, 120),
+      supplierId: safeId(order.supplierId),
+      supplierOwnerUid: safeId(order.supplierOwnerUid),
+      supplierName: order.supplierName.slice(0, 160),
+      stage: deriveStageFromOrder(order),
+      financialMode: 'sandbox_disabled',
+      splitOrderTag: '',
+      partialShipmentNote: '',
+      activeQuoteVersion: 'v1.0',
+      disputeStatus: order.status === 'disputed' ? 'opened_sandbox' : 'none',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    tx.set(auditRef, {
+      actorUid: safeId(actorUid),
+      eventType: 'room_initialized',
+      summary: `Room created for order ${order.orderCode.slice(0, 40)} (Sandbox mode)`,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  });
+
+  return { roomId, created };
+}
+
+/**
+ * Atomic update of room metadata/stage + immutable audit log in a single writeBatch.
+ */
 export async function updateTradeRoomMeta(
   roomId: string,
-  patch: Partial<Pick<TradeRoomRecord, 'stage' | 'splitOrderTag' | 'partialShipmentNote' | 'activeQuoteVersion' | 'disputeStatus'>>,
+  patch: Partial<
+    Pick<
+      TradeRoomRecord,
+      'stage' | 'splitOrderTag' | 'partialShipmentNote' | 'activeQuoteVersion' | 'disputeStatus'
+    >
+  >,
   actorUid: string,
   auditSummary: string,
+  options?: { eventType?: string; idempotencyKey?: string },
 ) {
-  await updateDoc(doc(db, 'trade_rooms', roomId), {
+  const safeRoomId = safeId(roomId);
+  const evId = options?.idempotencyKey
+    ? safeId(options.idempotencyKey)
+    : makeIdempotencyKey('ev_meta');
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'trade_rooms', safeRoomId), {
     ...patch,
     updatedAt: serverTimestamp(),
   });
-  await appendTradeRoomAudit(roomId, actorUid, 'stage_or_meta_updated', auditSummary.slice(0, 380));
+  batch.set(doc(db, 'trade_rooms', safeRoomId, 'audit_events', evId), {
+    actorUid: safeId(actorUid),
+    eventType: (options?.eventType || 'stage_or_meta_updated').slice(0, 60),
+    summary: auditSummary.trim().slice(0, 380),
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
 }
 
+/**
+ * Posts an immutable message using a deterministic idempotency key so retries never duplicate.
+ */
 export async function postTradeRoomMessage(
   roomId: string,
   senderUid: string,
   senderRole: 'buyer' | 'supplier' | 'admin',
   text: string,
-) {
-  const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  await setDoc(doc(db, 'trade_rooms', roomId, 'messages', msgId), {
-    senderUid,
+  idempotencyKey?: string,
+): Promise<string> {
+  const clean = text.trim().slice(0, 1500);
+  if (!clean) throw new Error('Message text cannot be empty.');
+  const msgId = idempotencyKey ? safeId(idempotencyKey) : makeIdempotencyKey('msg');
+  await setDoc(doc(db, 'trade_rooms', safeId(roomId), 'messages', msgId), {
+    senderUid: safeId(senderUid),
     senderRole,
-    text: text.trim().slice(0, 1500),
+    text: clean,
     createdAt: serverTimestamp(),
   });
+  return msgId;
 }
 
+/**
+ * Atomically inserts a new immutable quote revision, updates activeQuoteVersion on the room,
+ * and appends an audit event in one Firestore batch.
+ */
 export async function addTradeRoomQuoteRevision(
   roomId: string,
   createdByUid: string,
-  input: { version: string; unitPriceUsd: number; incoterm: Incoterm; leadDays: number; note: string },
-) {
-  const quoteId = `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  await setDoc(doc(db, 'trade_rooms', roomId, 'quotes', quoteId), {
-    createdByUid,
-    version: input.version.slice(0, 20),
-    unitPriceUsd: Math.max(0.01, Number(input.unitPriceUsd)),
+  input: {
+    version: string;
+    unitPriceUsd: number;
+    incoterm: Incoterm;
+    leadDays: number;
+    note: string;
+    idempotencyKey?: string;
+  },
+): Promise<string> {
+  const safeRoomId = safeId(roomId);
+  const price = Number(input.unitPriceUsd);
+  if (!Number.isFinite(price) || price <= 0 || price > 1_000_000) {
+    throw new Error('Quote unit price must be between $0.01 and $1,000,000.');
+  }
+  const leadDays = Math.min(365, Math.max(1, Math.round(Number(input.leadDays) || 1)));
+  const version = input.version.trim().slice(0, 20);
+  const quoteId = input.idempotencyKey ? safeId(input.idempotencyKey) : makeIdempotencyKey('q');
+  const auditId = `ev_${quoteId}`.slice(0, 96);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'trade_rooms', safeRoomId, 'quotes', quoteId), {
+    createdByUid: safeId(createdByUid),
+    version,
+    unitPriceUsd: price,
     incoterm: input.incoterm,
-    leadDays: Math.min(365, Math.max(1, Math.round(input.leadDays))),
-    note: input.note.slice(0, 240),
+    leadDays,
+    note: input.note.trim().slice(0, 240),
     createdAt: serverTimestamp(),
   });
-  await updateDoc(doc(db, 'trade_rooms', roomId), {
-    activeQuoteVersion: input.version.slice(0, 20),
+  batch.update(doc(db, 'trade_rooms', safeRoomId), {
+    activeQuoteVersion: version,
     updatedAt: serverTimestamp(),
   });
-  await appendTradeRoomAudit(
-    roomId,
-    createdByUid,
-    'quote_revised',
-    `Added quote ${input.version}: $${input.unitPriceUsd} ${input.incoterm} (${input.leadDays}d)`,
-  );
+  batch.set(doc(db, 'trade_rooms', safeRoomId, 'audit_events', auditId), {
+    actorUid: safeId(createdByUid),
+    eventType: 'quote_revised',
+    summary: `Added quote ${version}: $${price.toFixed(2)} ${input.incoterm} (${leadDays}d)`.slice(0, 380),
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
+  return quoteId;
 }
 
 export async function appendTradeRoomAudit(
@@ -203,12 +341,13 @@ export async function appendTradeRoomAudit(
   actorUid: string,
   eventType: string,
   summary: string,
+  idempotencyKey?: string,
 ) {
-  const evId = `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  await setDoc(doc(db, 'trade_rooms', roomId, 'audit_events', evId), {
-    actorUid,
+  const evId = idempotencyKey ? safeId(idempotencyKey) : makeIdempotencyKey('ev');
+  await setDoc(doc(db, 'trade_rooms', safeId(roomId), 'audit_events', evId), {
+    actorUid: safeId(actorUid),
     eventType: eventType.slice(0, 60),
-    summary: summary.slice(0, 400),
+    summary: summary.trim().slice(0, 400),
     createdAt: serverTimestamp(),
   });
 }
@@ -219,24 +358,65 @@ export function subscribeTradeRoom(
   onError: (err: Error) => void,
 ) {
   return onSnapshot(
-    doc(db, 'trade_rooms', roomId),
+    doc(db, 'trade_rooms', safeId(roomId)),
     (snap) => onRoom(snap.exists() ? (snap.data() as TradeRoomRecord) : null),
     (err) => onError(err),
   );
 }
 
+/**
+ * Queries the LATEST 50 messages descending, then reverses them for natural chronological
+ * chat rendering while returning the oldest snapshot cursor for pagination.
+ */
 export function subscribeTradeRoomMessages(
   roomId: string,
-  onMessages: (msgs: TradeRoomMessage[]) => void,
+  onPage: (page: TradeRoomMessagePage) => void,
   onError?: (err: Error) => void,
 ) {
-  const q = query(collection(db, 'trade_rooms', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(50));
+  const q = query(
+    collection(db, 'trade_rooms', safeId(roomId), 'messages'),
+    orderBy('createdAt', 'desc'),
+    limit(TRADE_ROOM_PAGE_SIZE),
+  );
   return onSnapshot(
     q,
-    (snap) =>
-      onMessages(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TradeRoomMessage, 'id'>) }))),
+    (snap) => {
+      const oldestCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<TradeRoomMessage, 'id'>) }))
+        .reverse();
+      onPage({
+        messages: items,
+        oldestCursor,
+        hasMore: snap.docs.length === TRADE_ROOM_PAGE_SIZE,
+      });
+    },
     (err) => onError?.(err),
   );
+}
+
+/**
+ * Cursor-based pagination to load older messages strictly before `oldestCursor`.
+ */
+export async function loadOlderTradeRoomMessages(
+  roomId: string,
+  oldestCursor: QueryDocumentSnapshot,
+): Promise<TradeRoomMessagePage> {
+  const q = query(
+    collection(db, 'trade_rooms', safeId(roomId), 'messages'),
+    orderBy('createdAt', 'desc'),
+    startAfter(oldestCursor),
+    limit(TRADE_ROOM_PAGE_SIZE),
+  );
+  const snap = await getDocs(q);
+  const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+  return {
+    messages: snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<TradeRoomMessage, 'id'>) }))
+      .reverse(),
+    oldestCursor: nextCursor,
+    hasMore: snap.docs.length === TRADE_ROOM_PAGE_SIZE,
+  };
 }
 
 export function subscribeTradeRoomQuotes(
@@ -244,7 +424,11 @@ export function subscribeTradeRoomQuotes(
   onQuotes: (quotes: TradeRoomQuoteRevision[]) => void,
   onError?: (err: Error) => void,
 ) {
-  const q = query(collection(db, 'trade_rooms', roomId, 'quotes'), orderBy('createdAt', 'desc'), limit(20));
+  const q = query(
+    collection(db, 'trade_rooms', safeId(roomId), 'quotes'),
+    orderBy('createdAt', 'desc'),
+    limit(20),
+  );
   return onSnapshot(
     q,
     (snap) =>
@@ -258,7 +442,11 @@ export function subscribeTradeRoomAudits(
   onAudits: (events: TradeRoomAuditEvent[]) => void,
   onError?: (err: Error) => void,
 ) {
-  const q = query(collection(db, 'trade_rooms', roomId, 'audit_events'), orderBy('createdAt', 'desc'), limit(30));
+  const q = query(
+    collection(db, 'trade_rooms', safeId(roomId), 'audit_events'),
+    orderBy('createdAt', 'desc'),
+    limit(30),
+  );
   return onSnapshot(
     q,
     (snap) =>

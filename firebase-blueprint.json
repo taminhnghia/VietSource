@@ -759,6 +759,27 @@
     },
     "/sourcing_requests/{requestId}": {
       "description": "Private Supplier Onboarding, Buyer Profile, and Global Buying Office requests isolated to ownerUid or admin."
+    },
+    "/organizations/{orgId}": {
+      "description": "Enterprise organizations across 11 trade types with departments, branches, and owner/admin isolation."
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "description": "Organization members across 10 enterprise roles gated on parent organization ownership."
+    },
+    "/procurement_requisitions/{reqId}": {
+      "description": "Global Procurement Center requisitions, budgets, approval states, and split-award flags isolated to requester or admin."
+    },
+    "/service_orders/{serviceOrderId}": {
+      "description": "9-stage Trade Services execution orders isolated to buyerUid, providerOwnerUid, or admin (financialMode sandbox_disabled)."
+    },
+    "/partners/{partnerId}": {
+      "description": "Agent & Partner Network profiles across 9 partner types; self-approval and commission rate tampering blocked."
+    },
+    "/partner_referrals/{referralId}": {
+      "description": "Registered partner leads with anti-self-referral enforcement and duplicate guard."
+    },
+    "/commission_ledger/{entryId}": {
+      "description": "Admin-managed append-only Sandbox commission ledger (payoutMode sandbox_disabled, delete blocked)."
     }
   }
 }

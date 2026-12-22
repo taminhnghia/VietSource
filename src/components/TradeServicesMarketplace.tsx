@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calculator, Layers, Plus, Store } from 'lucide-react';
+import { Calculator, CalendarCheck2, Layers, Plus, Store } from 'lucide-react';
 import type { CurrencyCode, LangCode } from '../types';
 import { formatMoney } from '../i18n/translations';
 import { useAuth } from '../context/AuthContext';
 import {
+  advanceServiceOrderStage,
+  canTransitionServiceStage,
   createServiceListing,
+  createServiceOrder,
+  fetchMyServiceOrders,
   fetchPublicServiceListings,
+  SERVICE_ORDER_STAGES,
+  ServiceOrderRecord,
+  ServiceOrderStage,
   ServicePricingModel,
   TradeServiceListing,
 } from '../services/platformOpsService';
@@ -33,12 +40,15 @@ export const SERVICE_CATEGORIES = [
   { key: 'legal_consulting', vi: '14. Tư vấn pháp lý hợp đồng', en: '14. Legal Consulting' },
   { key: 'oem_development', vi: '15. Phát triển sản phẩm OEM', en: '15. OEM Development' },
   { key: 'sourcing_agent', vi: '16. Đại lý thu mua tại chỗ', en: '16. Sourcing Agent Services' },
+  { key: 'cargo_insurance', vi: '17. Bảo hiểm hàng hóa (Sandbox)', en: '17. Cargo Insurance (Sandbox)' },
+  { key: 'cbam_eudr_audit', vi: '18. Tư vấn CBAM / EUDR / ESG', en: '18. CBAM / EUDR / ESG Audit' },
+  { key: 'trade_show_booth', vi: '19. Triển lãm & gian hàng B2B', en: '19. Trade Show & Booth Support' },
 ] as const;
 
 const DEMO_SERVICE_LISTINGS: TradeServiceListing[] = [
   {
     id: 'demo_svc_1',
-    ownerUid: 'demo',
+    ownerUid: 'demo_provider_01',
     providerName: 'VietInspect Reference Lab (Demo)',
     categoryKey: 'product_inspection',
     title: 'Pre-Shipment Inspection AQL 2.5 (1 man-day)',
@@ -51,7 +61,7 @@ const DEMO_SERVICE_LISTINGS: TradeServiceListing[] = [
   },
   {
     id: 'demo_svc_2',
-    ownerUid: 'demo',
+    ownerUid: 'demo_provider_02',
     providerName: 'CatLai Customs Advisory (Demo)',
     categoryKey: 'customs_brokerage',
     title: 'EVFTA EUR.1 C/O & Export Customs Bundle',
@@ -64,7 +74,7 @@ const DEMO_SERVICE_LISTINGS: TradeServiceListing[] = [
   },
   {
     id: 'demo_svc_3',
-    ownerUid: 'demo',
+    ownerUid: 'demo_provider_03',
     providerName: 'Mekong Ocean Freight (Demo)',
     categoryKey: 'freight_forwarding',
     title: 'FCL / LCL Sea Freight Booking (VN → EU/US)',
@@ -80,10 +90,13 @@ const DEMO_SERVICE_LISTINGS: TradeServiceListing[] = [
 export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarketplaceProps) {
   const { user, signInWithGoogle } = useAuth();
   const isVi = lang === 'vi';
+  const [viewMode, setViewMode] = useState<'catalog' | 'inbox'>('catalog');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [liveListings, setLiveListings] = useState<TradeServiceListing[]>([]);
+  const [serviceOrders, setServiceOrders] = useState<ServiceOrderRecord[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [attachOrderCode, setAttachOrderCode] = useState('VS-2026-001');
 
   // Provider listing form
   const [providerName, setProviderName] = useState('');
@@ -100,7 +113,10 @@ export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarket
 
   useEffect(() => {
     fetchPublicServiceListings().then(setLiveListings).catch(() => undefined);
-  }, []);
+    if (user) {
+      fetchMyServiceOrders(user.uid).then(setServiceOrders).catch(() => undefined);
+    }
+  }, [user?.uid]);
 
   const allListings = useMemo(() => [...liveListings, ...DEMO_SERVICE_LISTINGS], [liveListings]);
   const filtered = useMemo(
@@ -141,6 +157,65 @@ export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarket
     }
   };
 
+  const handleRequestServiceOrder = async (svc: TradeServiceListing) => {
+    const scheduledDate = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);
+    if (!user) {
+      const localOrder: ServiceOrderRecord = {
+        id: `local_so_${Date.now()}`,
+        serviceId: svc.id,
+        serviceTitle: svc.title,
+        attachedOrderCode: attachOrderCode,
+        buyerUid: 'demo',
+        providerOwnerUid: svc.ownerUid,
+        providerName: svc.providerName,
+        stage: 'requested',
+        scheduledDate,
+        estimatedFeeUsd: svc.priceUsd,
+        financialMode: 'sandbox_disabled',
+        deliverableNote: '',
+      };
+      setServiceOrders((prev) => [localOrder, ...prev]);
+      setViewMode('inbox');
+      setNotice(
+        isVi
+          ? `Đã tạo yêu cầu dịch vụ gắn vào đơn ${attachOrderCode} (Sandbox 9 giai đoạn).`
+          : `Service request attached to order ${attachOrderCode} (9-stage Sandbox).`,
+      );
+      return;
+    }
+    try {
+      await createServiceOrder({
+        serviceId: svc.id,
+        serviceTitle: svc.title,
+        attachedOrderCode: attachOrderCode,
+        buyerUid: user.uid,
+        providerOwnerUid: svc.ownerUid,
+        providerName: svc.providerName,
+        scheduledDate,
+        estimatedFeeUsd: svc.priceUsd,
+      });
+      setServiceOrders(await fetchMyServiceOrders(user.uid));
+      setViewMode('inbox');
+      setNotice(isVi ? 'Đã tạo đơn dịch vụ bền vững trên Firestore (Sandbox).' : 'Created service order in Firestore (Sandbox).');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Unable to create service order.');
+    }
+  };
+
+  const handleAdvanceOrder = async (order: ServiceOrderRecord, nextStage: ServiceOrderStage) => {
+    if (!canTransitionServiceStage(order.stage, nextStage)) return;
+    if (!user || order.id.startsWith('local_')) {
+      setServiceOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, stage: nextStage } : o)));
+      return;
+    }
+    try {
+      await advanceServiceOrderStage(order.id, nextStage);
+      setServiceOrders(await fetchMyServiceOrders(user.uid));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Stage transition failed.');
+    }
+  };
+
   return (
     <section className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
@@ -149,24 +224,42 @@ export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarket
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-bold text-[#0F294A] inline-flex items-center gap-2">
                 <Store className="w-5 h-5 text-[#1D4ED8]" />
-                {isVi ? 'Chợ Dịch vụ Xuất khẩu (16 nhóm ngành)' : 'Trade Services Marketplace (16 Categories)'}
+                {isVi
+                  ? 'Chợ & Điều phối Dịch vụ XNK (19 nhóm · 8 mô hình)'
+                  : 'Trade Services OS (19 Categories · 8 Models)'}
               </h2>
               <DataProvenanceBadge provenance="sandbox" lang={lang} compact />
             </div>
             <p className="text-xs text-slate-600">
               {isVi
-                ? 'Kết nối đơn vị logistics, hải quan, kiểm định, phòng Lab, chứng nhận, bao bì, pháp lý và đại lý thu mua trực tiếp với các mốc Phòng Giao dịch Thông minh. Không kích hoạt thanh toán thật.'
-                : 'Connect freight, customs, inspection, lab testing, certification, packaging, legal, and sourcing providers to Smart Trade Room milestones. Billing disabled in demo mode.'}
+                ? 'Hỗ trợ 19 nhóm dịch vụ, 8 mô hình tính phí và quy trình thực thi 9 giai đoạn gắn trực tiếp nhiều nhà cung cấp dịch vụ vào mã đơn hàng. Khóa thu phí thật.'
+                : '19 categories, 8 pricing models, and a 9-stage execution workflow attaching multiple service providers to an order. Live billing disabled.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-xl"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {isVi ? 'Đăng dịch vụ mới' : 'List a Service'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setViewMode(viewMode === 'catalog' ? 'inbox' : 'catalog')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0F294A] bg-slate-100 rounded-xl hover:bg-slate-200"
+            >
+              <CalendarCheck2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              {viewMode === 'catalog'
+                ? isVi
+                  ? `Hộp thư điều phối (${serviceOrders.length})`
+                  : `Execution Inbox (${serviceOrders.length})`
+                : isVi
+                  ? 'Quay lại danh mục'
+                  : 'Back to Catalog'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-xl"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {isVi ? 'Đăng dịch vụ mới' : 'List a Service'}
+            </button>
+          </div>
         </div>
 
         {notice && (
@@ -204,8 +297,12 @@ export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarket
               >
                 <option value="fixed_price">{isVi ? 'Giá cố định' : 'Fixed Price'}</option>
                 <option value="rfq">{isVi ? 'Báo giá theo yêu cầu (RFQ)' : 'RFQ Quote'}</option>
-                <option value="recurring">{isVi ? 'Hợp đồng định kỳ' : 'Recurring Contract'}</option>
-                <option value="bundle">{isVi ? 'Gói dịch vụ kết hợp (Bundle)' : 'Service Bundle'}</option>
+                <option value="recurring">{isVi ? 'Định kỳ (Recurring)' : 'Recurring'}</option>
+                <option value="bundle">{isVi ? 'Gói kết hợp (Bundle)' : 'Bundle'}</option>
+                <option value="hourly">{isVi ? 'Theo giờ (Hourly)' : 'Hourly'}</option>
+                <option value="retainer">{isVi ? 'Phí giữ chỗ tháng (Retainer)' : 'Retainer'}</option>
+                <option value="milestone">{isVi ? 'Theo mốc bàn giao (Milestone)' : 'Milestone'}</option>
+                <option value="commission">{isVi ? 'Theo hoa hồng (Commission)' : 'Commission'}</option>
               </select>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -241,51 +338,122 @@ export function TradeServicesMarketplace({ lang, currency }: TradeServicesMarket
           </form>
         )}
 
-        <div className="flex flex-wrap gap-2 items-center pt-2 border-t border-slate-100">
-          <select
-            aria-label={isVi ? 'Lọc nhóm dịch vụ' : 'Filter service category'}
-            value={catFilter}
-            onChange={(e) => setCatFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-w-[240px]"
-          >
-            <option value="all">{isVi ? 'Tất cả 16 nhóm dịch vụ xuất khẩu' : 'All 16 Export Service Categories'}</option>
-            {SERVICE_CATEGORIES.map((c) => (
-              <option key={c.key} value={c.key}>
-                {isVi ? c.vi : c.en}
-              </option>
-            ))}
-          </select>
-          <span className="text-[11px] text-slate-500">
-            {filtered.length} {isVi ? 'gói dịch vụ khả dụng' : 'listings'}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {filtered.map((svc) => (
-            <div key={svc.id} className="border border-slate-200 rounded-xl p-4 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="text-xs text-slate-500">
-                  {SERVICE_CATEGORIES.find((c) => c.key === svc.categoryKey)?.[isVi ? 'vi' : 'en'] || svc.categoryKey}
-                </div>
-                <DataProvenanceBadge
-                  provenance={svc.isDemo ? 'demo_sample' : svc.verifiedByAdmin ? 'live_verified' : 'estimated'}
-                  lang={lang}
-                  compact
-                />
-              </div>
-              <h3 className="text-sm font-bold text-[#0F294A]">{svc.title}</h3>
-              <p className="text-xs text-slate-600">{svc.summary}</p>
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="text-slate-500">{svc.providerName}</span>
-                <span className="font-mono-num font-bold text-[#1D4ED8]">
-                  {svc.pricingModel === 'rfq'
-                    ? isVi ? 'Báo giá RFQ' : 'RFQ Quote'
-                    : formatMoney(svc.priceUsd, currency)}
-                </span>
-              </div>
+        {viewMode === 'catalog' ? (
+          <>
+            <div className="flex flex-wrap gap-2 items-center pt-2 border-t border-slate-100">
+              <select
+                aria-label={isVi ? 'Lọc nhóm dịch vụ' : 'Filter service category'}
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-w-[240px]"
+              >
+                <option value="all">{isVi ? 'Tất cả 19 nhóm dịch vụ xuất khẩu' : 'All 19 Export Service Categories'}</option>
+                {SERVICE_CATEGORIES.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {isVi ? c.vi : c.en}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={attachOrderCode}
+                onChange={(e) => setAttachOrderCode(e.target.value)}
+                placeholder={isVi ? 'Gắn mã đơn hàng...' : 'Attach order code...'}
+                className="px-3 py-2 text-xs font-mono-num border border-slate-300 rounded-lg bg-slate-50 w-40"
+              />
+              <span className="text-[11px] text-slate-500">
+                {filtered.length} {isVi ? 'gói dịch vụ khả dụng' : 'listings'}
+              </span>
             </div>
-          ))}
-        </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {filtered.map((svc) => (
+                <div key={svc.id} className="border border-slate-200 rounded-xl p-4 space-y-2 flex flex-col">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-xs text-slate-500">
+                      {SERVICE_CATEGORIES.find((c) => c.key === svc.categoryKey)?.[isVi ? 'vi' : 'en'] || svc.categoryKey}
+                    </div>
+                    <DataProvenanceBadge
+                      provenance={svc.isDemo ? 'demo_sample' : svc.verifiedByAdmin ? 'live_verified' : 'estimated'}
+                      lang={lang}
+                      compact
+                    />
+                  </div>
+                  <h3 className="text-sm font-bold text-[#0F294A]">{svc.title}</h3>
+                  <p className="text-xs text-slate-600 flex-1">{svc.summary}</p>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-slate-500 truncate">{svc.providerName}</span>
+                    <span className="font-mono-num font-bold text-[#1D4ED8] shrink-0">
+                      {svc.pricingModel === 'rfq'
+                        ? isVi ? 'Báo giá RFQ' : 'RFQ Quote'
+                        : formatMoney(svc.priceUsd, currency)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRequestServiceOrder(svc)}
+                    className="w-full py-1.5 text-[11px] font-semibold text-[#1D4ED8] bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                  >
+                    {isVi ? `Gắn vào đơn ${attachOrderCode}` : `Attach to ${attachOrderCode}`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            {serviceOrders.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                {isVi
+                  ? 'Chưa có yêu cầu dịch vụ nào. Chọn một gói dịch vụ để bắt đầu quy trình 9 giai đoạn.'
+                  : 'No service orders yet. Attach a listing from the catalog to start the 9-stage workflow.'}
+              </div>
+            ) : (
+              serviceOrders.map((so) => {
+                const stageMeta = SERVICE_ORDER_STAGES.find((s) => s.key === so.stage);
+                const nextOptions = SERVICE_ORDER_STAGES.filter((s) =>
+                  canTransitionServiceStage(so.stage, s.key) && s.key !== so.stage,
+                );
+                return (
+                  <div key={so.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-[#0F294A]">{so.serviceTitle}</span>
+                        <span className="ml-2 font-mono-num text-[11px] text-[#1D4ED8]">
+                          [{so.attachedOrderCode}]
+                        </span>
+                      </div>
+                      <span className="font-semibold text-emerald-700">
+                        {isVi ? stageMeta?.vi : stageMeta?.en}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                      <span>
+                        {so.providerName} · {so.scheduledDate} · {formatMoney(so.estimatedFeeUsd, currency)} (Sandbox)
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {nextOptions.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => handleAdvanceOrder(so, opt.key)}
+                            className={`px-2 py-1 rounded border font-semibold ${
+                              opt.key === 'cancelled'
+                                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                : 'bg-white border-slate-300 text-[#0F294A] hover:border-[#1D4ED8]'
+                            }`}
+                          >
+                            → {isVi ? opt.vi : opt.en}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       {/* Transparent Sandbox Commission & Platform-Fee Engine */}

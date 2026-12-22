@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -77,9 +77,27 @@ import { ExportCollectionsHub } from './ExportCollectionsHub';
 import { TradeServicesMarketplace } from './TradeServicesMarketplace';
 import { BuyingOfficeHub } from './BuyingOfficeHub';
 import { OnboardingWizardHub } from './OnboardingWizardHub';
+import { EntryJourneysStrip, type JourneyKey } from './EntryJourneysStrip';
+
+const EnterpriseCenter = lazy(() =>
+  import('./EnterpriseCenter').then((m) => ({ default: m.EnterpriseCenter })),
+);
+const PartnerCenterHub = lazy(() =>
+  import('./PartnerCenterHub').then((m) => ({ default: m.PartnerCenterHub })),
+);
+const TradeIntelligenceHub = lazy(() =>
+  import('./TradeIntelligenceHub').then((m) => ({ default: m.TradeIntelligenceHub })),
+);
+const AiTradeCopilot = lazy(() =>
+  import('./AiTradeCopilot').then((m) => ({ default: m.AiTradeCopilot })),
+);
 
 export type SuppliersSubTab =
   | 'directory'
+  | 'enterprise'
+  | 'partners'
+  | 'intelligence'
+  | 'copilot'
   | 'collections'
   | 'services'
   | 'buying_office'
@@ -1434,8 +1452,56 @@ export function SuppliersDirectoryView({
           >
             {isVi ? 'Đăng ký NCC/Buyer' : 'Onboarding'}
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('enterprise')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'enterprise' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Doanh nghiệp & Thu mua' : 'Enterprise OS'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('partners')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'partners' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Đối tác & Đại lý' : 'Partners'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('intelligence')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'intelligence' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Tình báo TT' : 'Intelligence'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('copilot')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              subTab === 'copilot' ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-[#0F294A]'
+            }`}
+          >
+            {isVi ? 'Trợ lý Copilot' : 'Copilot'}
+          </button>
         </div>
       </div>
+
+      <EntryJourneysStrip
+        lang={lang}
+        onSelectJourney={(journey: JourneyKey) => {
+          if (journey === 'buy') setSubTab('enterprise');
+          else if (journey === 'sell') setSubTab('onboarding');
+          else if (journey === 'services') setSubTab('services');
+          else if (journey === 'agent') setSubTab('partners');
+          else if (journey === 'factory') setSubTab('passport');
+          else if (journey === 'oem') setSubTab('oem_studio');
+        }}
+      />
 
       {notice && (
         <div
@@ -1549,6 +1615,32 @@ export function SuppliersDirectoryView({
       {subTab === 'onboarding' && (
         <OnboardingWizardHub lang={lang} />
       )}
+
+      <Suspense
+        fallback={
+          <div className="p-6 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-2xl">
+            {isVi ? 'Đang tải phân hệ...' : 'Loading module...'}
+          </div>
+        }
+      >
+        {subTab === 'enterprise' && (
+          <EnterpriseCenter suppliers={suppliers} lang={lang} currency={currency} />
+        )}
+        {subTab === 'partners' && (
+          <PartnerCenterHub lang={lang} currency={currency} />
+        )}
+        {subTab === 'intelligence' && (
+          <TradeIntelligenceHub suppliers={suppliers} products={products} lang={lang} />
+        )}
+        {subTab === 'copilot' && (
+          <AiTradeCopilot
+            suppliers={suppliers}
+            products={products}
+            lang={lang}
+            onApplyRfqDraft={() => onOpenRfq?.()}
+          />
+        )}
+      </Suspense>
 
       {subTab === 'watchlist' && (
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
