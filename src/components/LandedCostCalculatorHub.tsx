@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
 import { ArrowRight, BookmarkPlus, Calculator, ShieldCheck, TrendingUp } from 'lucide-react';
 import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../types';
 import { CATEGORY_LABELS, formatMoney } from '../i18n/translations';
@@ -153,6 +154,14 @@ export function LandedCostCalculatorHub({
               ? 'Tự động cộng FOB + Cước biển/bay + Bảo hiểm 110% + Thuế ưu đãi FTA (EVFTA/CPTPP) + Thông quan & Nội địa để biết chính xác giá vốn 1 sản phẩm khi về tới kho.'
               : 'Instantly add FOB + Ocean/Air Freight + 110% Insurance + FTA Duty + Customs & Local Inland to verify exact unit cost and net margin.'}
           </p>
+          <div className="pt-1">
+            <DataProvenanceBadge
+              provenance="estimated"
+              lang={lang}
+              source={isVi ? 'Mô hình ước tính chi phí XNK nội bộ' : 'Internal landed cost estimator model'}
+              updatedAt="21/12/2026"
+            />
+          </div>
         </div>
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 shrink-0">
           <div className="font-semibold">{market.agreement}</div>

@@ -27,6 +27,7 @@ import {
   VietnamPortHub,
 } from '../lib/vietnamLogisticsMap';
 import { SafeImage } from './SafeImage';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
 
 interface VietnamLogisticsMapProps {
   suppliers: SupplierStorefront[];
@@ -561,6 +562,14 @@ export function VietnamLogisticsMap({
                 ? `Mạng lưới ${filteredSuppliers.length} Nhà máy Việt Nam & ${filteredPorts.length} Cảng Biển / Sân Bay Xuất khẩu`
                 : `Network of ${filteredSuppliers.length} Vietnam Factories & ${filteredPorts.length} Export Ports`}
             </h2>
+            <div className="mt-1.5">
+              <DataProvenanceBadge
+                provenance="estimated"
+                lang={lang}
+                source={isVi ? 'Esri/CARTO & Tọa độ cụm KCN tham khảo' : 'Esri/CARTO & Reference IZ Coords'}
+                updatedAt="21/12/2026"
+              />
+            </div>
           </div>
 
           {/* 5 Free Map Modes (Default: Real Satellite Aerial + Roads/Labels) */}

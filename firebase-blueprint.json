@@ -41,6 +41,7 @@
         "province": { "type": "string", "minLength": 2, "maxLength": 80 },
         "industrialZone": { "type": "string", "maxLength": 140 },
         "mainCategory": { "type": "string", "enum": ["agri_coffee", "wood_furniture", "garment_textile", "cnc_electronics", "ceramics_craft", "packaging_logistics"] },
+        "supplierType": { "type": "string", "enum": ["direct_manufacturer", "oem_odm_factory", "cooperative", "brand_owner", "trading_company", "distributor", "exporter", "sourcing_agent"] },
         "exportPorts": { "type": "array" },
         "certifications": { "type": "array" },
         "oemOdm": { "type": "boolean" },

@@ -31,9 +31,11 @@ import { BlanketContractHub } from './BlanketContractHub';
 import { MultimodalFreightHub } from './MultimodalFreightHub';
 import { MarketPulseHub } from './MarketPulseHub';
 import { LandedCostCalculatorHub } from './LandedCostCalculatorHub';
+import { AiSourcingHub } from './AiSourcingHub';
 
 export type RfqSubView =
   | 'rfq'
+  | 'ai_sourcing'
   | 'auction'
   | 'hs_radar'
   | 'market_pulse'
@@ -401,6 +403,19 @@ export function RfqMarketplaceView({
 
         <button
           type="button"
+          onClick={() => setActiveSubView('ai_sourcing')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubView === 'ai_sourcing'
+              ? 'bg-[#1D4ED8] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Sparkles className={`w-3.5 h-3.5 ${activeSubView === 'ai_sourcing' ? 'text-sky-200' : 'text-[#1D4ED8]'}`} />
+          {isVi ? 'AI Tìm nguồn' : 'AI Sourcing'}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubView('auction')}
           className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
             activeSubView === 'auction'
@@ -491,7 +506,29 @@ export function RfqMarketplaceView({
         </button>
       </div>
 
-      {activeSubView === 'auction' ? (
+      {activeSubView === 'ai_sourcing' ? (
+        <AiSourcingHub
+          suppliers={suppliers}
+          products={products}
+          lang={lang}
+          currency={currency}
+          onCreateRfqFromAnalysis={(prefill) => {
+            if (prefill.category !== 'unknown') setCategory(prefill.category);
+            if (prefill.quantity > 0) setTargetQty(prefill.quantity);
+            if (prefill.unit) setUnit(prefill.unit);
+            if (prefill.targetPriceUsd > 0) setTargetPriceUsd(prefill.targetPriceUsd);
+            setIncoterm(prefill.preferredIncoterm);
+            if (prefill.destinationCountry) setDestinationPort(prefill.destinationCountry);
+            setTitle(
+              prefill.productKeywords.slice(0, 4).join(' ') ||
+                (isVi ? 'Yêu cầu tìm nguồn từ AI' : 'AI-Assisted Sourcing RFQ'),
+            );
+            setDetails(prefill.specifications);
+            setActiveSubView('rfq');
+            setShowPostForm(true);
+          }}
+        />
+      ) : activeSubView === 'auction' ? (
         <ReverseAuctionHub
           mySuppliers={mySuppliers}
           lang={lang}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
 import {
   AlertTriangle,
   ArrowRight,
@@ -664,6 +665,14 @@ export function HsTariffRadar({
                 ? 'Tính chính xác khoản thuế tiết kiệm được nhờ giấy chứng nhận xuất xứ C/O Việt Nam, theo dõi hạn ngạch quý và nhận cảnh báo sớm về rào cản kỹ thuật trước khi chốt báo giá.'
                 : 'Calculate exact Vietnam FTA tariff savings, inspect quarterly TRQ utilization, and check EUDR/CBAM/FDA rules before launching an RFQ.'}
             </p>
+            <div className="pt-1">
+              <DataProvenanceBadge
+                provenance="estimated"
+                lang={lang}
+                source={isVi ? 'Biểu thuế tham khảo EVFTA/CPTPP/RCEP' : 'Reference EVFTA/CPTPP/RCEP schedules'}
+                updatedAt="21/12/2026"
+              />
+            </div>
           </div>
         </div>
 

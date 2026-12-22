@@ -16,6 +16,16 @@ export type OrderIncoterm = Incoterm | 'AIR_EXPRESS';
 
 export type SupplierStatus = 'pending_verification' | 'verified' | 'suspended';
 export type SupplierTier = 'standard' | 'verified_factory' | 'gold_exporter';
+export type SupplierType =
+  | 'direct_manufacturer'
+  | 'oem_odm_factory'
+  | 'cooperative'
+  | 'brand_owner'
+  | 'trading_company'
+  | 'distributor'
+  | 'exporter'
+  | 'sourcing_agent';
+export type DataProvenance = 'live_verified' | 'estimated' | 'demo_sample' | 'sandbox';
 export type ProductStatus = 'active' | 'paused' | 'pending_review';
 export type RfqStatus = 'open' | 'awarded' | 'closed';
 export type QuoteStatus = 'submitted' | 'accepted' | 'rejected';
@@ -105,6 +115,7 @@ export interface SupplierStorefront {
   province: string;
   industrialZone: string;
   mainCategory: ProductCategory;
+  supplierType?: SupplierType;
   exportPorts: string[];
   certifications: string[];
   oemOdm: boolean;

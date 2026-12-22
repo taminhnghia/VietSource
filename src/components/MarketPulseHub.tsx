@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
 import {
   AlertTriangle,
   ArrowRight,
@@ -365,6 +366,14 @@ export function MarketPulseHub({ lang, currency, onStartRfq }: MarketPulseHubPro
               ? 'Số liệu tham chiếu giúp người mua quốc tế và chủ xưởng chọn đúng thời điểm khóa giá FOB, đặt tàu sớm và chuẩn bị hồ sơ hải quan EU/Mỹ/Nhật.'
               : 'Weekly reference indicators helping global buyers and Vietnamese factories lock optimal FOB rates, vessel space, and compliance packs.'}
           </p>
+          <div className="pt-1">
+            <DataProvenanceBadge
+              provenance="demo_sample"
+              lang={lang}
+              source={isVi ? 'Tổng hợp tham chiếu thị trường XNK' : 'Reference export benchmark dataset'}
+              updatedAt="21/12/2026"
+            />
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-2.5 text-xs shrink-0">
           <div className="bg-white/10 border border-white/20 rounded-xl p-3">

@@ -70,6 +70,9 @@ import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { resolveCompanyBrand } from '../lib/companyLogos';
 import { FactoryAuditMatrixHub } from './FactoryAuditMatrixHub';
 import { ExportDocsGeneratorHub } from './ExportDocsGeneratorHub';
+import { getSupplierTypeMeta, resolveSupplierType, SUPPLIER_TYPES } from '../lib/supplierTypes';
+import { DataProvenanceBadge } from './DataProvenanceBadge';
+import type { SupplierType } from '../types';
 
 export type SuppliersSubTab =
   | 'directory'
@@ -141,6 +144,8 @@ export function SuppliersDirectoryView({
   const isVi = lang === 'vi';
   const [subTab, setSubTab] = useState<SuppliersSubTab>(requestedSubTab || 'directory');
   const [visibleCount, setVisibleCount] = useState(12);
+  const [supplierTypeFilter, setSupplierTypeFilter] = useState<SupplierType | 'all'>('all');
+  const [verifiedOnlyFilter, setVerifiedOnlyFilter] = useState(false);
 
   useEffect(() => {
     if (requestedSubTab) {
@@ -1244,6 +1249,8 @@ export function SuppliersDirectoryView({
   }
 
   const filtered = suppliers.filter((s) => {
+    if (supplierTypeFilter !== 'all' && resolveSupplierType(s) !== supplierTypeFilter) return false;
+    if (verifiedOnlyFilter && s.status !== 'verified') return false;
     if (!searchQuery.trim()) return true;
     return matchesGlobalQuery(searchQuery, [
       s.companyName,
@@ -1649,21 +1656,51 @@ export function SuppliersDirectoryView({
             currency={currency}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span>
-              {isVi
-                ? `Đang hiển thị ${Math.min(visibleCount, filtered.length)} / ${filtered.length} doanh nghiệp & nhà máy Việt Nam`
-                : `Showing ${Math.min(visibleCount, filtered.length)} of ${filtered.length} verified Vietnamese enterprises`}
-            </span>
-            {filtered.length > visibleCount && (
-              <button
-                type="button"
-                onClick={() => setVisibleCount(filtered.length)}
-                className="font-semibold text-[#1D4ED8] hover:underline"
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={isVi ? 'Loại hình nhà cung cấp' : 'Supplier type'}
+                value={supplierTypeFilter}
+                onChange={(e) => {
+                  setSupplierTypeFilter(e.target.value as SupplierType | 'all');
+                  setVisibleCount(12);
+                }}
+                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-slate-50 font-medium text-[#0F294A]"
               >
-                {isVi ? `Hiển thị tất cả (${filtered.length})` : `Show all (${filtered.length})`}
-              </button>
-            )}
+                <option value="all">{isVi ? 'Tất cả 8 loại hình NCC' : 'All 8 supplier types'}</option>
+                {SUPPLIER_TYPES.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {isVi ? st.labelVi : st.labelEn}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#0F294A]">
+                <input
+                  type="checkbox"
+                  checked={verifiedOnlyFilter}
+                  onChange={(e) => setVerifiedOnlyFilter(e.target.checked)}
+                  className="accent-[#1D4ED8]"
+                />
+                {isVi ? 'Chỉ trạng thái Đã kiểm định' : 'Verified status only'}
+              </label>
+              <DataProvenanceBadge provenance="demo_sample" lang={lang} compact />
+            </div>
+            <div className="flex items-center gap-3">
+              <span>
+                {isVi
+                  ? `Hiển thị ${Math.min(visibleCount, filtered.length)} / ${filtered.length} doanh nghiệp`
+                  : `Showing ${Math.min(visibleCount, filtered.length)} / ${filtered.length} enterprises`}
+              </span>
+              {filtered.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(filtered.length)}
+                  className="font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  {isVi ? `Xem tất cả (${filtered.length})` : `Show all (${filtered.length})`}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
@@ -1693,17 +1730,45 @@ export function SuppliersDirectoryView({
                   </div>
                   <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-emerald-700 inline-flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {sup.tier === 'gold_exporter'
-                            ? isVi
-                              ? 'Nhà máy Vàng'
-                              : 'Gold Exporter'
-                            : isVi
-                              ? 'Nhà máy xác thực'
-                              : 'Verified Factory'}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`font-semibold inline-flex items-center gap-1 ${
+                              sup.status === 'verified'
+                                ? 'text-emerald-700'
+                                : sup.status === 'suspended'
+                                  ? 'text-red-700'
+                                  : 'text-amber-700'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {sup.status === 'verified'
+                              ? sup.tier === 'gold_exporter'
+                                ? isVi
+                                  ? 'Nhà máy Vàng'
+                                  : 'Gold Exporter'
+                                : isVi
+                                  ? 'Đã kiểm định'
+                                  : 'Verified'
+                              : sup.status === 'suspended'
+                                ? isVi
+                                  ? 'Tạm khóa'
+                                  : 'Suspended'
+                                : isVi
+                                  ? 'Chờ xác thực'
+                                  : 'Pending'}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700">
+                            {isVi
+                              ? getSupplierTypeMeta(resolveSupplierType(sup)).shortVi
+                              : getSupplierTypeMeta(resolveSupplierType(sup)).shortEn}
+                          </span>
+                          {sup.isDemo && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                              {isVi ? 'Mẫu' : 'Demo'}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2">
                           <span className="text-slate-500">{sup.province}</span>
                           <button

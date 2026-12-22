@@ -40,9 +40,12 @@ import { PageSkeleton } from './components/PageSkeleton';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { ProformaInvoiceModal } from './components/ProformaInvoiceModal';
-import { TradeUtilitiesDrawer, type SourcingBoardItem } from './components/TradeUtilitiesDrawer';
+import { TradeUtilitiesDrawer } from './components/TradeUtilitiesDrawer';
 import type { WikiActionTarget } from './components/WikiGuideView';
 import { APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
+import { APP_ENV_INFO, getEnvironmentBadgeLabel } from './lib/env';
+import { parseInitialRoute, syncRouteToUrl } from './lib/urlRouter';
+import { useSourcingBoard } from './hooks/useSourcingBoard';
 
 // True Route & Modal Code-Splitting (Lazy Loading) for Instant First Paint
 const RetailMallView = lazy(() =>
@@ -79,7 +82,7 @@ const CURRENCY_LIST: CurrencyCode[] = ['VND', 'USD', 'CNY', 'JPY', 'KRW', 'EUR']
 
 export default function App() {
   const { user, authReady, isAdmin } = useAuth();
-  const [activePage, setActivePage] = useState<ActivePage>('b2b');
+  const [activePage, setActivePage] = useState<ActivePage>(() => parseInitialRoute().page || 'b2b');
   const [lang, setLang] = useState<LangCode>('vi');
   const [currency, setCurrency] = useState<CurrencyCode>('VND');
 
@@ -98,16 +101,19 @@ export default function App() {
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>(
+    () => parseInitialRoute().category || 'all',
+  );
   const [oemOnly, setOemOnly] = useState(false);
 
   // Selected Product PDP / Supplier Storefront / Comparison / Retail Bag
+  const initialRoute = parseInitialRoute();
   const [selectedProduct, setSelectedProduct] = useState<ProductListing | null>(null);
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(initialRoute.supplierId || null);
   const [suppliersSubTab, setSuppliersSubTab] = useState<'directory' | 'factory_matrix' | 'export_docs' | 'oem_studio' | 'container_3d' | 'compliance' | 'expo' | 'vessels' | 'lcl' | 'passport' | 'watchlist'>('directory');
   const [retailSubTab, setRetailSubTab] = useState<'direct' | 'group_buy' | 'dropship' | 'bonded'>('direct');
-  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'auction' | 'hs_radar' | 'market_pulse' | 'landed_cost' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
-  const [focusRfqId, setFocusRfqId] = useState<string | null>(null);
+  const [rfqSubView, setRfqSubView] = useState<'rfq' | 'ai_sourcing' | 'auction' | 'hs_radar' | 'market_pulse' | 'landed_cost' | 'factoring' | 'blanket_po' | 'multimodal'>('rfq');
+  const [focusRfqId, setFocusRfqId] = useState<string | null>(initialRoute.rfqId || null);
   const [compareItems, setCompareItems] = useState<ProductListing[]>([]);
   const [retailCart, setRetailCart] = useState<RetailCartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -115,14 +121,13 @@ export default function App() {
   const [sampleHubOpen, setSampleHubOpen] = useState(false);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [utilitiesTab, setUtilitiesTab] = useState<'converter' | 'board'>('converter');
-  const [sourcingBoard, setSourcingBoard] = useState<SourcingBoardItem[]>(() => {
-    try {
-      const raw = localStorage.getItem('vs_sourcing_board_v1');
-      return raw ? (JSON.parse(raw) as SourcingBoardItem[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const {
+    sourcingBoard,
+    addItem: addBoardItem,
+    updateItem: handleUpdateBoardItem,
+    removeItem: handleRemoveBoardItem,
+    clearBoard: handleClearBoard,
+  } = useSourcingBoard();
   const [brandKitOpen, setBrandKitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState<ProductListing | null>(null);
@@ -205,6 +210,27 @@ export default function App() {
   useEffect(() => {
     loadPublic();
   }, [loadPublic]);
+
+  // Restore deep-linked product modal if ?product=<id> is in URL on initial load
+  useEffect(() => {
+    const init = parseInitialRoute();
+    if (init.productId && products.length > 0 && !selectedProduct) {
+      const found = products.find((p) => p.id === init.productId);
+      if (found) setSelectedProduct(found);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products]);
+
+  // Keep shareable URL query parameters in sync with active navigation state
+  useEffect(() => {
+    syncRouteToUrl({
+      page: activePage,
+      category: selectedCategory,
+      supplierId: selectedSupplierId,
+      productId: selectedProduct?.id || null,
+      rfqId: focusRfqId,
+    });
+  }, [activePage, selectedCategory, selectedSupplierId, selectedProduct, focusRfqId]);
 
   // Global Ctrl+K / Cmd+K Spotlight Command Palette shortcut
   useEffect(() => {
@@ -308,76 +334,9 @@ export default function App() {
     targetUsd?: number,
     note?: string,
   ) => {
-    setSourcingBoard((prev) => {
-      const exists = prev.find((i) => i.productId === product.id);
-      const next = exists
-        ? prev.map((i) =>
-            i.productId === product.id
-              ? {
-                  ...i,
-                  qty: qty ?? i.qty,
-                  targetPriceUsd: targetUsd ?? i.targetPriceUsd,
-                  note: note ?? i.note,
-                }
-              : i,
-          )
-        : [
-            ...prev,
-            {
-              productId: product.id,
-              title: product.title,
-              supplierName: product.supplierName,
-              supplierProvince: product.supplierProvince,
-              imageUrl: product.imageUrl,
-              unit: product.unit,
-              hsCode: product.hsCode,
-              qty: qty ?? product.moq,
-              targetPriceUsd: targetUsd ?? product.tier1PriceUsd,
-              note: note ?? '',
-            },
-          ];
-      try {
-        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
+    addBoardItem(product, qty, targetUsd, note);
     setUtilitiesTab('board');
     setUtilitiesOpen(true);
-  };
-
-  const handleUpdateBoardItem = (productId: string, patch: Partial<SourcingBoardItem>) => {
-    setSourcingBoard((prev) => {
-      const next = prev.map((i) => (i.productId === productId ? { ...i, ...patch } : i));
-      try {
-        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-  };
-
-  const handleRemoveBoardItem = (productId: string) => {
-    setSourcingBoard((prev) => {
-      const next = prev.filter((i) => i.productId !== productId);
-      try {
-        localStorage.setItem('vs_sourcing_board_v1', JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-  };
-
-  const handleClearBoard = () => {
-    setSourcingBoard([]);
-    try {
-      localStorage.removeItem('vs_sourcing_board_v1');
-    } catch {
-      // ignore quota errors
-    }
   };
 
   const handleOrderCreated = async (msg: string) => {
@@ -844,6 +803,11 @@ export default function App() {
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold font-mono-num text-[#0F294A]">
                   {isVi ? `Phiên bản ${APP_VERSION}` : `Version ${APP_VERSION}`}
                 </span>
+                {APP_ENV_INFO.flags.showDemoWatermark && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                    {getEnvironmentBadgeLabel(isVi)}
+                  </span>
+                )}
                 <span className="text-[11px] text-slate-400 font-mono-num">
                   · {APP_RELEASE_DATE}
                 </span>

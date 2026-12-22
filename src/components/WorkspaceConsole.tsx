@@ -85,6 +85,8 @@ import { ExportAnalyticsPanel } from './ExportAnalyticsPanel';
 import { QuickStorefrontStudio } from './QuickStorefrontStudio';
 import { OrderProductionTimeline } from './OrderProductionTimeline';
 import { SupplierProSuite } from './SupplierProSuite';
+import { SmartTradeRoom } from './SmartTradeRoom';
+import { GrowthMonetizationPanel } from './GrowthMonetizationPanel';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS } from '../data/seedCatalog';
 
 interface WorkspaceConsoleProps {
@@ -2956,6 +2958,29 @@ export function WorkspaceConsole({
             </section>
           </div>
         )}
+
+        {/* V4.4 Smart Trade Room (12-stage unified transaction workspace) */}
+        <SmartTradeRoom
+          orders={
+            activeTab === 'admin'
+              ? allOrders
+              : activeTab === 'supplier'
+                ? mySupplierOrders
+                : myBuyerOrders
+          }
+          lang={lang}
+          currency={currency}
+          roleView={activeTab}
+        />
+
+        {/* V4.4 Growth, Membership Plans & Ecosystem Integration Adapters */}
+        <GrowthMonetizationPanel
+          lang={lang}
+          suppliers={allSuppliers.length > 0 ? allSuppliers : mySuppliers}
+          products={allProducts.length > 0 ? allProducts : myProducts}
+          roleView={activeTab}
+          userId={user.uid}
+        />
       </div>
 
       {/* Book Pre-Shipment QC Inspection Modal */}

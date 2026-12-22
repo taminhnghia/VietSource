@@ -44,6 +44,17 @@ service cloud.firestore {
       return cat in ['agri_coffee', 'wood_furniture', 'garment_textile', 'cnc_electronics', 'ceramics_craft', 'packaging_logistics'];
     }
 
+    function isValidIncoterm(term) {
+      return term in ['FOB', 'CIF', 'DDP', 'EXW'];
+    }
+
+    function isValidSupplierType(supType) {
+      return supType in [
+        'direct_manufacturer', 'oem_odm_factory', 'cooperative', 'brand_owner',
+        'trading_company', 'distributor', 'exporter', 'sourcing_agent'
+      ];
+    }
+
     function isValidStringList(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 80));
     }
@@ -88,7 +99,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerUid', 'companyName', 'province', 'industrialZone', 'mainCategory',
-          'exportPorts', 'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished',
+          'supplierType', 'exportPorts', 'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished',
           'employeeRange', 'annualExportUsd', 'responseRatePct', 'status', 'tier',
           'description', 'coverImage', 'themePreset', 'layoutStyle', 'tagline',
           'announcementBar', 'heroCtaText', 'membershipPlan', 'membershipDurationMonths',
@@ -101,6 +112,7 @@ service cloud.firestore {
         && data.province is string && data.province.size() >= 2 && data.province.size() <= 80
         && data.industrialZone is string && data.industrialZone.size() <= 140
         && isValidCategory(data.mainCategory)
+        && (!('supplierType' in data) || isValidSupplierType(data.supplierType))
         && isValidStringList(data.exportPorts, 5)
         && isValidStringList(data.certifications, 8)
         && data.oemOdm is bool
@@ -914,7 +926,7 @@ service cloud.firestore {
             && incoming().status == existing().status
             && incoming().tier == existing().tier
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'companyName', 'province', 'industrialZone', 'mainCategory', 'exportPorts',
+              'companyName', 'province', 'industrialZone', 'mainCategory', 'supplierType', 'exportPorts',
               'certifications', 'oemOdm', 'retailEnabled', 'yearEstablished', 'employeeRange',
               'annualExportUsd', 'description', 'coverImage', 'themePreset', 'layoutStyle',
               'tagline', 'announcementBar', 'heroCtaText', 'membershipPlan',
@@ -1193,21 +1205,24 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1a: Buyer funds Full 100% Escrow OR 30% Split Production Deposit
+          // Action 1a: Buyer funds Full 100% Escrow OR 30% Split Production Deposit (bounded against totalUsd)
           (
             existing().buyerUid == request.auth.uid
             && existing().status == 'pending_deposit'
             && incoming().status == 'escrow_funded'
             && incoming().escrowStatus in ['held_in_vault', 'partial_30_held']
+            && (!('depositPaidUsd' in incoming()) || (incoming().depositPaidUsd >= 0 && incoming().depositPaidUsd <= existing().totalUsd))
+            && (!('balancePaidUsd' in incoming()) || (incoming().balancePaidUsd >= 0 && incoming().balancePaidUsd <= existing().totalUsd))
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'depositPaidUsd', 'balancePaidUsd', 'updatedAt'])
           )
-          // Action 1b: Buyer pays remaining 70% Balance against Bill of Lading
+          // Action 1b: Buyer pays remaining 70% Balance against Bill of Lading (bounded against totalUsd)
           || (
             existing().buyerUid == request.auth.uid
             && existing().escrowStatus == 'partial_30_held'
             && existing().status in ['escrow_funded', 'in_production', 'shipped']
             && incoming().status == existing().status
             && incoming().escrowStatus == 'held_in_vault'
+            && (!('balancePaidUsd' in incoming()) || (incoming().balancePaidUsd >= 0 && incoming().balancePaidUsd <= existing().totalUsd))
             && incoming().diff(existing()).affectedKeys().hasOnly(['escrowStatus', 'balancePaidUsd', 'updatedAt'])
           )
           // Action 2: Supplier starts production
@@ -2000,9 +2015,12 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          existing().buyerUid == request.auth.uid
-          || existing().supplierOwnerUid == request.auth.uid
-          || isAdmin()
+          isAdmin()
+          || (
+            (existing().buyerUid == request.auth.uid || existing().supplierOwnerUid == request.auth.uid)
+            && incoming().releasedShipments >= existing().releasedShipments
+            && incoming().releasedShipments <= existing().releasedShipments + 1
+          )
         )
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'releasedShipments', 'nextShipmentDate', 'status', 'updatedAt'
