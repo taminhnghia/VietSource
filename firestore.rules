@@ -2433,6 +2433,8 @@ service cloud.firestore {
         ])
         && incoming().id == reqId
         && isValidId(incoming().orgId)
+        && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
+        && isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(incoming().orgId)).data)
         && incoming().requesterUid == request.auth.uid
         && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 180
         && incoming().budgetUsd is number && incoming().budgetUsd >= 0 && incoming().budgetUsd <= 50000000
@@ -2623,6 +2625,70 @@ service cloud.firestore {
         && incoming().payoutMode == 'sandbox_disabled'
         && incoming().status in ['pending_sandbox', 'approved_sandbox', 'reversed', 'disputed']
         && incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 30. /import_batches/{batchId} — Master Data CSV Import Audit & Rollback (V5.9)
+    // =========================================================================
+    function isValidImportBatch(data) {
+      return data.keys().hasAll([
+          'id', 'orgId', 'ownerUid', 'importedCount', 'duplicateCount',
+          'sanitizedCount', 'averageQualityScore', 'status', 'provenance',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orgId', 'ownerUid', 'importedCount', 'duplicateCount',
+          'sanitizedCount', 'averageQualityScore', 'status', 'provenance',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.orgId)
+        && isValidId(data.ownerUid)
+        && data.importedCount is number && data.importedCount >= 0 && data.importedCount <= 5000
+        && data.duplicateCount is number && data.duplicateCount >= 0 && data.duplicateCount <= 5000
+        && data.sanitizedCount is number && data.sanitizedCount >= 0 && data.sanitizedCount <= 10000
+        && data.averageQualityScore is number && data.averageQualityScore >= 0 && data.averageQualityScore <= 100
+        && data.status in ['committed', 'rolled_back']
+        && data.provenance in ['sandbox', 'demo_sample', 'authorized_pilot']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /import_batches/{batchId} {
+      allow get: if isSignedIn() && isValidId(batchId) && (
+        resource.data.ownerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(batchId)
+        && isValidImportBatch(incoming())
+        && incoming().id == batchId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'committed'
+        && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
+        && isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(incoming().orgId)).data)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(batchId)
+        && isValidImportBatch(incoming())
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().orgId == existing().orgId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().importedCount == existing().importedCount
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().status == 'rolled_back'
+        && incoming().updatedAt == request.time;
 
       allow delete: if false;
     }

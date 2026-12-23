@@ -82,6 +82,8 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 39, suite: 'v5_enterprise', name: 'Active Org Member Reads Organization Without Ownership', collectionPath: '/organizations/org_team', operation: 'get', actor: 'staffC', expectedResult: 'ALLOWED', enforcedByRule: 'request.auth.uid in resource.data.memberUids' },
   { id: 40, suite: 'v5_enterprise', name: 'Non-Member Denied Access to Team Organization', collectionPath: '/organizations/org_team', operation: 'get', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember rejects outsiders' },
   { id: 41, suite: 'v5_enterprise', name: 'Stale Trade Room revisionNumber Update Rejected', collectionPath: '/trade_rooms/room_occ', operation: 'update', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'incoming.revisionNumber == existing.revisionNumber + 1' },
+  { id: 42, suite: 'v5_enterprise', name: 'Cross-Org Procurement Requisition Injection Denied', collectionPath: '/procurement_requisitions/prq_evil', operation: 'create', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember required on incoming.orgId' },
+  { id: 43, suite: 'v5_enterprise', name: 'Cross-Tenant CSV Import Batch Creation Denied', collectionPath: '/import_batches/imp_evil', operation: 'create', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember required on import_batches orgId' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -451,6 +453,20 @@ async function runEmulatorSuite() {
     await check(41, 'DENY: Stale Trade Room revisionNumber Update Rejected', () =>
       assertFails(updateDoc(doc(buyerDb, 'trade_rooms', 'room_occ'), {
         stage: 'sample', revisionNumber: 2, updatedAt: serverTimestamp(),
+      })));
+    await check(42, 'DENY: Cross-Org Procurement Requisition Injection Denied', () =>
+      assertFails(setDoc(doc(supplierDb, 'procurement_requisitions', 'prq_evil'), {
+        id: 'prq_evil', orgId: 'org_team', requesterUid: 'supplierB',
+        title: 'Injected Requisition', department: 'Procurement', budgetUsd: 5000,
+        currency: 'USD', status: 'draft', linesCount: 1, splitAwardEnabled: false,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+    await check(43, 'DENY: Cross-Tenant CSV Import Batch Creation Denied', () =>
+      assertFails(setDoc(doc(supplierDb, 'import_batches', 'imp_evil'), {
+        id: 'imp_evil', orgId: 'org_team', ownerUid: 'supplierB',
+        importedCount: 3, duplicateCount: 0, sanitizedCount: 0, averageQualityScore: 90,
+        status: 'committed', provenance: 'sandbox',
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       })));
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);

@@ -1,11 +1,11 @@
 # Production Readiness Backlog & Commercial Activation Gates
 
-Current build: **`v4.8.0` (`v5.7.0-rc.1`)** — safe for Vercel demo without mandatory paid external services.
+Current build: **`v4.8.0` (`v5.9.0-rc.1`)** — safe for Vercel demo without mandatory paid external services.
 
-## Mandatory Release Gates Before Declaring V5.7 Stable
+## Mandatory Release Gates Before Declaring V5.9 Pilot Ready
 1. Sync latest workspace changes to GitHub (`taminhnghia/VietSource`).
-2. Confirm GitHub Actions **JDK 25 / Node 22 / `firebase-tools@16.0.1`** job passes all **41/41** Firestore Emulator assertions.
-3. Confirm GitHub Actions **`playwright-e2e`** job passes `bun run test:e2e` across desktop Chrome and Pixel 7 mobile viewports.
+2. Confirm GitHub Actions **JDK 25 / Node 22 / `firebase-tools@16.0.1`** job passes all **43/43** Firestore Emulator assertions.
+3. Confirm GitHub Actions **`playwright-e2e`** job passes `bun run test:e2e` across 6 routes and 5 responsive viewports (360px, 390px, 768px, 1024px, 1440px).
 4. Confirm live smoke probe on `https://vietsource.vercel.app/` (`GET /api/health`, `GET /api/version`, `POST /api/ai/sourcing` returning JSON `503 AI_DISABLED_DEMO`, `GET /robots.txt`, `GET /sitemap.xml`).
 
 ## Disabled / Sandbox-Only Commercial Services

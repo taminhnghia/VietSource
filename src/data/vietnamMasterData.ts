@@ -336,3 +336,110 @@ export const MASTER_TRADE_SERVICE_CATEGORIES = [
   'Market Entry & Distribution', 'Marine Cargo Insurance (Reference)', 'Legal & Contract Advisory',
   'ERP & Digital Trade Integration',
 ] as const;
+
+export const MASTER_BUSINESS_ENTITY_TYPES = [
+  'direct_manufacturer',
+  'oem_odm_factory',
+  'exporter',
+  'cooperative',
+  'distributor',
+  'trading_company',
+  'brand_owner',
+  'service_provider',
+  'sourcing_agent',
+] as const;
+
+export interface ExportProvinceCluster {
+  name: string;
+  region: 'North' | 'Central' | 'Central Highlands' | 'South' | 'Mekong Delta';
+  nearestPort: string;
+  strengths: string[];
+}
+
+export const VIETNAM_EXPORT_PROVINCES: ExportProvinceCluster[] = [
+  { name: 'Ho Chi Minh City', region: 'South', nearestPort: 'Cát Lái / Cái Mép', strengths: ['IND-03', 'IND-08', 'IND-10', 'IND-12', 'IND-17'] },
+  { name: 'Bình Dương', region: 'South', nearestPort: 'Cát Lái / Cái Mép', strengths: ['IND-07', 'IND-08', 'IND-09', 'IND-10', 'IND-13', 'IND-18'] },
+  { name: 'Đồng Nai', region: 'South', nearestPort: 'Cái Mép / Cát Lái', strengths: ['IND-07', 'IND-09', 'IND-13', 'IND-14', 'IND-18'] },
+  { name: 'Long An', region: 'Mekong Delta', nearestPort: 'Hiệp Phước / Cát Lái', strengths: ['IND-03', 'IND-09', 'IND-16'] },
+  { name: 'Đắk Lắk', region: 'Central Highlands', nearestPort: 'Quy Nhơn / Cát Lái', strengths: ['IND-02', 'IND-06'] },
+  { name: 'Lâm Đồng', region: 'Central Highlands', nearestPort: 'Cát Lái', strengths: ['IND-01', 'IND-02'] },
+  { name: 'Cần Thơ', region: 'Mekong Delta', nearestPort: 'Cần Thơ / Cái Mép', strengths: ['IND-04', 'IND-05'] },
+  { name: 'Cà Mau', region: 'Mekong Delta', nearestPort: 'Cà Mau / Cái Mép', strengths: ['IND-04'] },
+  { name: 'Bình Định', region: 'Central', nearestPort: 'Quy Nhơn', strengths: ['IND-07'] },
+  { name: 'Đà Nẵng', region: 'Central', nearestPort: 'Tiên Sa (Đà Nẵng)', strengths: ['IND-17', 'IND-18'] },
+  { name: 'Hà Nội', region: 'North', nearestPort: 'Hải Phòng / Lạch Huyện', strengths: ['IND-11', 'IND-12', 'IND-17'] },
+  { name: 'Bắc Ninh', region: 'North', nearestPort: 'Hải Phòng / Lạch Huyện', strengths: ['IND-10', 'IND-13', 'IND-15', 'IND-16'] },
+  { name: 'Hải Phòng', region: 'North', nearestPort: 'Lạch Huyện (Hải Phòng)', strengths: ['IND-09', 'IND-13', 'IND-15', 'IND-18'] },
+  { name: 'Nam Định', region: 'North', nearestPort: 'Hải Phòng', strengths: ['IND-08', 'IND-11'] },
+];
+
+export interface HsCodeReference {
+  hsCode: string;
+  industryCode: string;
+  labelVi: string;
+  labelEn: string;
+  evftaNote: string;
+}
+
+export const MASTER_HS_CODE_REFERENCES: HsCodeReference[] = [
+  { hsCode: '0901.11', industryCode: 'IND-02', labelVi: 'Cà phê nhân chưa rang', labelEn: 'Green Coffee Beans (Not Roasted)', evftaNote: '0% preferential (EUDR traceability required)' },
+  { hsCode: '0901.21', industryCode: 'IND-02', labelVi: 'Cà phê rang (chưa khử caffein)', labelEn: 'Roasted Coffee (Not Decaffeinated)', evftaNote: 'EVFTA phase-out preferential' },
+  { hsCode: '0904.11', industryCode: 'IND-06', labelVi: 'Hạt tiêu chưa xay/nghiền', labelEn: 'Black/White Pepper (Whole)', evftaNote: '0% preferential under EVFTA' },
+  { hsCode: '1006.30', industryCode: 'IND-05', labelVi: 'Gạo xát toàn phần hoặc một phần', labelEn: 'Semi-milled or Wholly Milled Rice', evftaNote: 'TRQ quota rules apply' },
+  { hsCode: '0306.17', industryCode: 'IND-04', labelVi: 'Tôm đông lạnh', labelEn: 'Frozen Shrimp', evftaNote: 'EVFTA staged tariff reduction' },
+  { hsCode: '9403.60', industryCode: 'IND-07', labelVi: 'Nội thất gỗ khác', labelEn: 'Other Wooden Furniture', evftaNote: '0% preferential (FSC/EUDR ready)' },
+  { hsCode: '6205.20', industryCode: 'IND-08', labelVi: 'Áo sơ mi nam vải cotton', labelEn: 'Men Cotton Shirts', evftaNote: 'Fabric-origin rule applies' },
+  { hsCode: '6404.11', industryCode: 'IND-09', labelVi: 'Giày thể thao đế cao su/nhựa', labelEn: 'Sports Footwear', evftaNote: 'EVFTA staged elimination' },
+  { hsCode: '4819.10', industryCode: 'IND-10', labelVi: 'Thùng/hộp carton sóng', labelEn: 'Corrugated Paperboard Cartons', evftaNote: '0% preferential' },
+  { hsCode: '6912.00', industryCode: 'IND-11', labelVi: 'Đồ gốm sứ gia dụng', labelEn: 'Ceramic Tableware & Kitchenware', evftaNote: 'FDA/LFGB test recommended' },
+  { hsCode: '8479.89', industryCode: 'IND-13', labelVi: 'Chi tiết/thiết bị cơ khí chính xác', labelEn: 'Precision Industrial Machinery Parts', evftaNote: '0% preferential' },
+  { hsCode: '8541.43', industryCode: 'IND-16', labelVi: 'Tấm pin năng lượng mặt trời', labelEn: 'Photovoltaic Solar Modules', evftaNote: 'Check destination trade remedies' },
+];
+
+export const VALID_INDUSTRY_CODES = new Set(VIETNAM_18_INDUSTRIES.map((i) => i.code));
+
+export function computeListingDataQualityScore(input: {
+  sku?: string;
+  title?: string;
+  industryCode?: string;
+  hsCode?: string;
+  moq?: number;
+  unit?: string;
+  fobPriceUsd?: number;
+  province?: string;
+  certificationsCount?: number;
+}): { score: number; missingFields: string[]; grade: 'A' | 'B' | 'C' } {
+  let score = 0;
+  const missingFields: string[] = [];
+
+  if (input.sku && input.sku.trim().length >= 3) score += 15;
+  else missingFields.push('sku');
+
+  if (input.title && input.title.trim().length >= 6) score += 15;
+  else missingFields.push('title');
+
+  if (input.industryCode && VALID_INDUSTRY_CODES.has(input.industryCode.trim())) score += 15;
+  else missingFields.push('industryCode');
+
+  if (input.hsCode && /^\d{4,6}(\.\d{2})?$/.test(input.hsCode.trim())) score += 15;
+  else missingFields.push('hsCode');
+
+  if (typeof input.moq === 'number' && Number.isFinite(input.moq) && input.moq >= 1) score += 10;
+  else missingFields.push('moq');
+
+  if (input.unit && input.unit.trim().length >= 1) score += 5;
+  else missingFields.push('unit');
+
+  if (typeof input.fobPriceUsd === 'number' && Number.isFinite(input.fobPriceUsd) && input.fobPriceUsd > 0) score += 10;
+  else missingFields.push('fobPriceUsd');
+
+  if (input.province && input.province.trim().length >= 2) score += 10;
+  else missingFields.push('province');
+
+  if ((input.certificationsCount ?? 0) > 0) score += 5;
+  else missingFields.push('certifications');
+
+  const grade: 'A' | 'B' | 'C' = score >= 85 ? 'A' : score >= 65 ? 'B' : 'C';
+  return { score, missingFields, grade };
+}
+

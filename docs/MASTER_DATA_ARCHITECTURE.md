@@ -1,4 +1,4 @@
-# VietSource Global — Master Data Architecture (V5.6)
+# VietSource Global — Master Data Architecture (V5.6–V5.9)
 
 - **Source Module**: `src/data/vietnamMasterData.ts`
 - **Data Provenance**: Public industry reference taxonomy (`reference`). Contains **zero fabricated verified businesses, certificates, reviews, or actual transaction volumes**.
@@ -26,6 +26,10 @@
 
 ## Reusable Reference Lists
 
+- Business Entity Types (`MASTER_BUSINESS_ENTITY_TYPES` — 9 types)
+- Vietnam Export Provinces & Clusters (`VIETNAM_EXPORT_PROVINCES` — 14 clusters with nearest ports & industry strengths)
+- HS Code References (`MASTER_HS_CODE_REFERENCES` — 12 reference HS codes with EVFTA notes)
+- Valid Industry Codes (`VALID_INDUSTRY_CODES`) & Listing Quality Scorer (`computeListingDataQualityScore()` — 0–100, Grade `A`/`B`/`C`)
 - Units of Measure (`MASTER_UNITS_OF_MEASURE`)
 - Incoterms (`MASTER_INCOTERMS`: EXW, FOB, CIF, DDP)
 - Export Markets (`MASTER_EXPORT_MARKETS`)
@@ -34,7 +38,7 @@
 - Certifications (`MASTER_CERTIFICATIONS`)
 - Trade Service Categories (`MASTER_TRADE_SERVICE_CATEGORIES` — 19 groups)
 
-## Authorized CSV Import & Rollback
+## Authorized CSV Import, Batch Audit & Rollback
 
-- Module: `src/lib/csvImporter.ts` and `src/components/CsvImportTool.tsx`
-- Safeguards: RFC-4180 quote parsing, spreadsheet formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`), required field & numeric range validation, SKU deduplication, dry-run preview before commit, and in-memory rollback snapshot stack.
+- Modules: `src/lib/csvImporter.ts`, `src/components/CsvImportTool.tsx`, Firestore collection `/import_batches/{batchId}` (30th secured collection).
+- Safeguards: RFC-4180 quote parsing, spreadsheet formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`), `hsCode` column parsing, invalid industry fallback notice (`INVALID_INDUSTRY` → `IND-18`), per-row data quality score (`A`/`B`/`C`) and `provenance`, SKU deduplication, downloadable CSV template (`generateProductCsvTemplate()`), dry-run preview before commit, batch history audit log, cross-tenant rollback guard (`assertImportBatchOwner()`), and optional Firestore batch persistence for signed-in non-demo orgs (owner/admin rollback-only update, delete disabled).

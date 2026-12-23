@@ -1,5 +1,17 @@
 # Changelog — VietSource Global
 
+## [4.8.0] (`v5.9.0-rc.1`) — 2026-12-23 (Mega Prompt 05: V5.8–V5.9)
+### Added
+- **Business Acceptance & Market Pilot Mode:** Added `src/lib/pilotGovernance.ts` (19-stage `BUSINESS_LIFECYCLE_GATES`, `PILOT_TARGET_GOALS` separated from live Firestore counts, `ROAR_COFFEE_PILOT_TEMPLATE`, sanitized `validatePilotFeedback`) and `src/components/MarketPilotCenter.tsx` wired into `WorkspaceConsole.tsx` Admin Control Center.
+- **Master Data Governance Expansion:** Added Vietnam export provinces/ports, HS code reference dictionary, business entity types, and `computeListingDataQualityScore()` (0–100, Grade A/B/C) to `src/data/vietnamMasterData.ts`. Upgraded `src/lib/csvImporter.ts` and `src/components/CsvImportTool.tsx` with template download, HS/industry validation, batch history, cross-tenant rollback guard, and optional Firestore `import_batches` audit persistence.
+- **Deliverables:** Added `docs/BUSINESS_ACCEPTANCE_REPORT.md`, `docs/MARKET_PILOT_PLAN.md`, `docs/SUPPLIER_ONBOARDING_GUIDE.md`, and `docs/RELEASE_V5.9.md`.
+- **Tests:** Added `tests/unit/megaPrompt05.test.ts` (**36/36 unit tests passing, 161 assertions**), expanded `firestore.rules.test.ts` to **43 scenarios** (#42 cross-org requisition injection denied, #43 cross-tenant `import_batches` creation denied), and expanded Playwright E2E to test 6 routes + 5 responsive viewports (`360px`–`1440px`).
+
+### Fixed & Hardened
+- **Firestore Security Rules (30 collections, deployed live):** Tightened `procurement_requisitions` `create` to require active org membership (`isOrgActiveMember`); added tenant-isolated `/import_batches/{batchId}` with rollback-only updates (`allow delete: if false`).
+- **Consolidated Ecosystem Adapters:** Eliminated duplicate adapter implementation by making `src/lib/ecosystemAdapters.ts` the single canonical source (health checks, retry policies, idempotent replay cache, event audit history, ROAR Coffee pilot flag) and converting `src/integrations/ecosystemAdapters.ts` into a thin compatibility facade.
+- **Version Alignment:** Updated `APP_RELEASE_CANDIDATE`, `/api/version`, unit tests, and E2E specs to `v5.9.0-rc.1` (matching `package.json` semver `4.8.0`).
+
 ## [4.8.0] (`v5.7.0-rc.1`) — 2026-12-23 (Mega Prompt 04: V5.5–V5.7)
 ### Added
 - **Master Data & Safe CSV Import (`V5.5`–`V5.6`):** Added `src/data/vietnamMasterData.ts` (18 Vietnam export industries `IND-01`..`IND-18`, units, Incoterms, export markets, packaging, OEM requirements, certifications, 19 trade service categories), `src/lib/csvImporter.ts` (RFC-4180 parser, formula-injection neutralization, deduplication, dry-run preview, rollback snapshot stack), and `src/components/CsvImportTool.tsx`.

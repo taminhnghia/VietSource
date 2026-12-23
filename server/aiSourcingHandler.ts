@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 
 export const APP_VERSION = '4.8.0';
 export const APP_RELEASE_DATE = '23/12/2026';
-export const APP_CODENAME = 'Vietnam Global Sourcing & Trade Operating System (V5.7 RC1)';
+export const APP_CODENAME = 'Vietnam Global Sourcing & Trade Operating System (V5.9 RC1)';
 
 export const ALLOWED_CATEGORIES = [
   'agri_coffee',
@@ -268,7 +268,7 @@ export function buildVersionPayload() {
     semver: APP_VERSION,
     releaseDate: APP_RELEASE_DATE,
     codename: APP_CODENAME,
-    releaseCandidate: 'v5.7.0-rc.1',
+    releaseCandidate: 'v5.9.0-rc.1',
   };
 }
 

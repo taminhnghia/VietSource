@@ -87,6 +87,7 @@ import { OrderProductionTimeline } from './OrderProductionTimeline';
 import { SupplierProSuite } from './SupplierProSuite';
 import { SmartTradeRoom } from './SmartTradeRoom';
 import { GrowthMonetizationPanel } from './GrowthMonetizationPanel';
+import { MarketPilotCenter } from './MarketPilotCenter';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS } from '../data/seedCatalog';
 
 interface WorkspaceConsoleProps {
@@ -2956,6 +2957,17 @@ export function WorkspaceConsole({
                 </table>
               </div>
             </section>
+
+            {/* V5.8–V5.9 Business Acceptance, Market Pilot & Control Center */}
+            <MarketPilotCenter
+              lang={lang}
+              suppliers={allSuppliers}
+              products={allProducts}
+              orders={allOrders}
+              users={allUsers}
+              rfqsCount={myRfqs.length}
+              currentUid={user.uid}
+            />
           </div>
         )}
 

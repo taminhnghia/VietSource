@@ -1,22 +1,33 @@
 /**
- * Safe CSV Parser, Validator, Deduplicator, Preview & Rollback Snapshot Engine
- * Used for authorized sandbox/catalog CSV imports without executing formulas or unvalidated HTML.
+ * Safe CSV Parser, Validator, Deduplicator, Quality Scorer, Template Generator &
+ * Tenant-Scoped Rollback Engine (V5.9 RC1).
+ * Never executes spreadsheet formulas or unvalidated HTML.
  */
+import {
+  computeListingDataQualityScore,
+  VALID_INDUSTRY_CODES,
+} from '../data/vietnamMasterData';
+
+export type CsvProvenance = 'sandbox' | 'demo_sample' | 'authorized_pilot';
 
 export interface CsvProductRow {
   sku: string;
   title: string;
   industryCode: string;
+  hsCode: string;
   moq: number;
   unit: string;
   fobPriceUsd: number;
   province: string;
+  dataQualityScore: number;
+  dataQualityGrade: 'A' | 'B' | 'C';
+  provenance: CsvProvenance;
 }
 
 export interface CsvImportIssue {
   rowNumber: number;
   field: string;
-  code: 'MISSING_FIELD' | 'INVALID_NUMBER' | 'DUPLICATE_SKU' | 'UNSAFE_FORMULA';
+  code: 'MISSING_FIELD' | 'INVALID_NUMBER' | 'INVALID_INDUSTRY' | 'DUPLICATE_SKU' | 'UNSAFE_FORMULA';
   message: string;
 }
 
@@ -25,7 +36,34 @@ export interface CsvImportPreviewResult {
   duplicates: CsvProductRow[];
   issues: CsvImportIssue[];
   sanitizedCount: number;
+  averageQualityScore: number;
   totalRows: number;
+}
+
+export interface ImportBatchRecord {
+  id: string;
+  orgId: string;
+  ownerUid: string;
+  importedCount: number;
+  duplicateCount: number;
+  sanitizedCount: number;
+  averageQualityScore: number;
+  status: 'committed' | 'rolled_back';
+  provenance: CsvProvenance;
+  createdAtIso: string;
+  rolledBackAtIso?: string;
+}
+
+/**
+ * Prevents cross-tenant CSV rollback/history tampering on the client before Firestore rules verify it.
+ */
+export function assertImportBatchOwner(
+  batch: Pick<ImportBatchRecord, 'ownerUid' | 'orgId'>,
+  actorUid: string | undefined,
+  actorOrgId: string | undefined,
+): boolean {
+  if (!actorUid || !actorOrgId) return false;
+  return batch.ownerUid === actorUid && batch.orgId === actorOrgId;
 }
 
 /**
@@ -39,6 +77,18 @@ export function sanitizeCsvCell(raw: string): { value: string; sanitized: boolea
     return { value: `'${trimmed}`, sanitized: true };
   }
   return { value: trimmed, sanitized: false };
+}
+
+/**
+ * Generates a standardized import template CSV matching the 18-industry Vietnam master schema.
+ */
+export function generateProductCsvTemplate(): string {
+  return [
+    'sku,title,industryCode,hsCode,moq,unit,fobPriceUsd,province',
+    'PILOT-COF-001,Robusta Green Coffee Grade 1 (Authorized Template),IND-02,0901.11,1000,kg,4.25,Đắk Lắk',
+    'PILOT-FUR-002,FSC Acacia Outdoor Dining Set (Template),IND-07,9403.60,50,set,185.00,Bình Dương',
+    'PILOT-GAR-003,Organic Linen Resort Shirt (Template),IND-08,6205.20,200,pcs,14.50,Ho Chi Minh City',
+  ].join('\n');
 }
 
 /**
@@ -73,11 +123,12 @@ export function parseCsvLine(line: string): string[] {
 }
 
 /**
- * Parses, sanitizes, validates, and deduplicates product CSV rows against existing SKUs.
+ * Parses, sanitizes, validates, scores quality, and deduplicates product CSV rows against existing SKUs.
  */
 export function previewProductCsvImport(
   csvText: string,
   existingSkus: string[] = [],
+  provenance: CsvProvenance = 'sandbox',
 ): CsvImportPreviewResult {
   const lines = csvText
     .replace(/\r\n/g, '\n')
@@ -99,6 +150,7 @@ export function previewProductCsvImport(
         },
       ],
       sanitizedCount: 0,
+      averageQualityScore: 0,
       totalRows: 0,
     };
   }
@@ -108,6 +160,7 @@ export function previewProductCsvImport(
   const skuIdx = idx('sku');
   const titleIdx = idx('title');
   const indIdx = idx('industrycode');
+  const hsIdx = idx('hscode');
   const moqIdx = idx('moq');
   const unitIdx = idx('unit');
   const priceIdx = idx('fobpriceusd');
@@ -140,7 +193,17 @@ export function previewProductCsvImport(
 
     const sku = read(skuIdx);
     const title = read(titleIdx);
-    const industryCode = read(indIdx) || 'IND-18';
+    const rawInd = read(indIdx) || 'IND-18';
+    const industryCode = VALID_INDUSTRY_CODES.has(rawInd) ? rawInd : 'IND-18';
+    if (!VALID_INDUSTRY_CODES.has(rawInd)) {
+      issues.push({
+        rowNumber,
+        field: 'industryCode',
+        code: 'INVALID_INDUSTRY',
+        message: `Unknown industry code "${rawInd}" mapped to IND-18.`,
+      });
+    }
+    const hsCode = read(hsIdx);
     const unit = read(unitIdx) || 'pcs';
     const province = read(provIdx) || 'Ho Chi Minh City';
     const moq = Number(moqIdx >= 0 ? cols[moqIdx] : 1);
@@ -165,14 +228,29 @@ export function previewProductCsvImport(
       continue;
     }
 
+    const quality = computeListingDataQualityScore({
+      sku,
+      title,
+      industryCode: VALID_INDUSTRY_CODES.has(rawInd) ? rawInd : undefined,
+      hsCode,
+      moq,
+      unit,
+      fobPriceUsd,
+      province,
+    });
+
     const row: CsvProductRow = {
       sku: sku.slice(0, 48),
       title: title.slice(0, 160),
       industryCode: industryCode.slice(0, 16),
+      hsCode: hsCode.slice(0, 24),
       moq: Math.round(moq),
       unit: unit.slice(0, 24),
       fobPriceUsd: Math.round(fobPriceUsd * 100) / 100,
       province: province.slice(0, 60),
+      dataQualityScore: quality.score,
+      dataQualityGrade: quality.grade,
+      provenance,
     };
 
     const skuKey = row.sku.toLowerCase();
@@ -191,11 +269,17 @@ export function previewProductCsvImport(
     validRows.push(row);
   }
 
+  const averageQualityScore =
+    validRows.length > 0
+      ? Math.round(validRows.reduce((sum, r) => sum + r.dataQualityScore, 0) / validRows.length)
+      : 0;
+
   return {
     validRows,
     duplicates,
     issues,
     sanitizedCount,
+    averageQualityScore,
     totalRows: lines.length - 1,
   };
 }

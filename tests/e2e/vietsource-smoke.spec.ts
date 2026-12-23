@@ -1,14 +1,22 @@
 /**
- * VietSource Global — Executable Playwright E2E Suite (V5.5–V5.7)
- * Covers homepage, navigation, mobile viewport, API health/version alignment,
- * API 404 JSON behavior, AI disabled fallback, and private workspace noindex SEO.
+ * VietSource Global — Executable Playwright E2E Acceptance Suite (V5.9 RC1)
+ * Covers API health/version alignment, JSON 404, AI disabled fallback,
+ * public hub routing, private workspace noindex SEO, robots/sitemap,
+ * and responsive zero-overflow viewports (360, 390, 768, 1024, 1440px).
  * Requires Chromium binaries (`bunx playwright install --with-deps chromium`).
  */
 import { expect, test } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
+const VIEWPORTS = [
+  { width: 360, height: 740 },
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
+];
 
-test.describe('VietSource Global E2E Suite (V5.7 RC1)', () => {
+test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
   test('exposes consistent /api/health, /api/version, and JSON 404 for unknown API routes', async ({
     request,
   }) => {
@@ -23,7 +31,7 @@ test.describe('VietSource Global E2E Suite (V5.7 RC1)', () => {
     expect(ver.ok()).toBeTruthy();
     const vJson = await ver.json();
     expect(vJson.semver).toBe('4.8.0');
-    expect(vJson.releaseCandidate).toBe('v5.7.0-rc.1');
+    expect(vJson.releaseCandidate).toBe('v5.9.0-rc.1');
 
     const miss = await request.get(`${BASE_URL}/api/nonexistent-endpoint`);
     expect(miss.status()).toBe(404);
@@ -44,16 +52,16 @@ test.describe('VietSource Global E2E Suite (V5.7 RC1)', () => {
     expect(body.error).toBeTruthy();
   });
 
-  test('loads homepage, navigates across public hubs, and protects private workspace from indexing', async ({
-    page,
-  }) => {
+  test('navigates public hubs and enforces noindex on private workspace', async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
-    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveTitle(/VietSource/i);
+    for (const p of ['/', '/?page=b2b', '/?page=suppliers', '/?page=rfq', '/?page=retail', '/?page=wiki']) {
+      await page.goto(`${BASE_URL}${p}`, { waitUntil: 'domcontentloaded' });
+      await expect(page).toHaveTitle(/VietSource/i);
+    }
 
     await page.goto(`${BASE_URL}/?page=suppliers`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index/i);
@@ -65,6 +73,19 @@ test.describe('VietSource Global E2E Suite (V5.7 RC1)', () => {
       (txt) => !txt.includes('WebSocket') && !txt.includes('ERR_CONNECTION_REFUSED'),
     );
     expect(runtimeErrors).toEqual([]);
+  });
+
+  test('checks responsive layouts across 360px, 390px, 768px, 1024px, and 1440px', async ({
+    page,
+  }) => {
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize(vp);
+      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(4);
+    }
   });
 
   test('verifies robots.txt and sitemap.xml are served cleanly', async ({ request }) => {
