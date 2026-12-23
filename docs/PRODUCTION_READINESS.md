@@ -1,15 +1,22 @@
-# Production Readiness Backlog (Commercial Activation)
+# Production Readiness Backlog & Commercial Activation Gates
 
-The current **VietSource Global `v4.8.0` (V4.9.0 RC)** build is engineered to deploy safely on Vercel **without mandatory paid external services**. Before switching `VITE_APP_ENV=live`, complete the following commercial activations:
+Current build: **`v4.8.0` (`v4.9.0-rc.2`)** — safe for Vercel demo without mandatory paid external services.
 
-| Service / Area | Current Demo State | Commercial Requirement |
+## Mandatory Release Gates Before Declaring V4.9 Stable
+1. Push latest workspace changes to GitHub (`taminhnghia/VietSource`).
+2. Confirm GitHub Actions **JDK 25 / Node 22 / `firebase-tools@16.0.1`** job passes all **38/38** Firestore Emulator assertions.
+3. Run Playwright E2E smoke suite (`tests/e2e/vietsource-smoke.spec.ts`) in Chromium and verify mobile/tablet/desktop viewports.
+4. Confirm live smoke probe on `https://vietsource.vercel.app/` (`GET /api/health`, `GET /api/version`, `POST /api/ai/sourcing` returning JSON `503 AI_DISABLED_DEMO`).
+
+## Disabled / Sandbox-Only Commercial Services
+| Service / Area | Current Demo State | Commercial Activation Requirement |
 |---|---|---|
-| Payment Gateways & Escrow | Locked (`sandbox_disabled`) | Licensed PSP/Escrow partner contract, webhook signature verification, reconciliation ledger |
-| Trade Credit & Factoring | Locked (`sandbox_disabled`) | Regulated financial partner, legal underwriting agreements, KYC/KYB compliance |
-| KYC / KYB Verification | Manual Admin Review | Automated business registry / ID verification provider + audit archive |
-| AI Production Quotas | Optional `GEMINI_API_KEY` + 50/day cap | Production billing quota, `AI_REQUIRE_AUTH=true`, distributed rate limiter (Redis/Upstash) |
-| Live Freight & Customs APIs | Estimated reference datasets | Carrier/forwarder API contracts & licensed HS tariff feeds |
-| Email / SMS / Notifications | In-app notifications only | Transactional provider (Resend/Postmark/Twilio) + SPF/DKIM/DMARC |
-| Monitoring & Backups | Console logs / Vercel defaults | Sentry/Datadog error tracking + scheduled Firestore exports |
-| External Ecosystem APIs | 6 Mock Adapters (`ecosystemAdapters.ts`) | Live API contracts & OAuth/service tokens for NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee |
-| Security CI Verification | 30-scenario suite + GitHub Actions ready | Execute workflow on GitHub Actions (JRE 17+) & address 3 moderate dev-dependency transitive notices (`glob`/`minimatch`) during next major tool upgrade |
+| Real Payments & Escrow | Disabled (`sandbox_disabled`) | Licensed PSP/Escrow contract, webhook HMAC verification, reconciliation ledger |
+| Trade Credit & Factoring | Disabled (`sandbox_disabled`) | Regulated financial partner, legal underwriting, KYB/KYC |
+| Automated Commission Payouts | Disabled (`payoutMode: sandbox_disabled`) | Tax/compliance KYC, bank payout rails, dispute SLA |
+| Paid AI Services | Disabled (`AI_ENABLED=false`) | Opt-in billing budget, `AI_ENABLED=true`, `AI_REQUIRE_VERIFIED_EMAIL=true`, distributed Redis/Upstash `QuotaStore` |
+| Paid Third-Party APIs & Logistics | Reference / Estimated data | Carrier/customs contracts, licensed HS tariff feeds |
+| Automated Legal / Compliance Approvals | Manual Admin Review only | Qualified compliance partner & immutable audit retention |
+| External Ecosystem Sync (6 systems) | Mock Adapters | Official OAuth/service tokens for NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee |
+| Transactional Email / SMS | In-app notices only | Provider (Resend/Postmark/Twilio) + SPF/DKIM/DMARC |
+| Monitoring & Backups | Console / platform logs | Error tracking (Sentry/Datadog) + scheduled Firestore backups |

@@ -1,18 +1,19 @@
 # Changelog — VietSource Global
 
-## [4.8.0] (V4.9.0 Release Candidate) — 2026-12-22
+## [4.8.0] (`v4.9.0-rc.2`) — 2026-12-23 (Mega Upgrade 03 & 03B)
 ### Added
-- **V4.5 Vercel Serverless API & Hardening:** Shared `server/aiSourcingHandler.ts` + Vercel handlers (`api/health.ts`, `api/version.ts`, `api/ai/sourcing.ts`) with runtime JSON schema validation, 18s timeout, rate limit + daily quota, optional Firebase Bearer token auth check, and JSON 404 isolation for unknown `/api/*` routes.
-- **V4.5 Executable Security Suite & CI:** Upgraded `firestore.rules.test.ts` to `@firebase/rules-unit-testing` (30 scenarios including cross-trade-room, immutable audit log, live financial spoof, fake service verification, and positive authorization cases) + `.github/workflows/security-tests.yml` (Java 17 + Firebase Emulator).
-- **V4.6 Persistent Smart Trade Room:** Room-scoped Firestore service (`tradeRoomService.ts`) + isolated 12-stage workspace (`SmartTradeRoom.tsx`) with immutable messages, quote revision history, split-order/partial-shipment scheduling, and immutable audit trail.
-- **V4.7 Onboarding, Buying Office & Factory Passport:** Guided Supplier (8 types) & Buyer (7 types) Onboarding Wizard (`OnboardingWizardHub.tsx`), Global Buying Office (`BuyingOfficeHub.tsx`), and 3-tier Vietnam Factory Passport verification breakdown (`DigitalPassportHub.tsx`).
-- **V4.8 Trade Services Marketplace:** All 16 export service categories, Firestore provider listing flow (`/service_listings`), pricing models (`fixed_price`, `rfq`, `recurring`, `bundle`), and transparent 2.5% Sandbox fee estimator (`TradeServicesMarketplace.tsx`).
-- **V4.9 Export Collections, AI Sourcing 2.0, OEM & Expo:** 15 Vietnam Export Collections (`ExportCollectionsHub.tsx`), AI Sourcing 2.0 with multilingual rules (`VI/EN/ZH/JA/KO`) + 6-factor breakdown + missing criteria + provenance (`aiSourcingMatcher.ts`, `AiSourcingHub.tsx`), 10-stage OEM workflow (`OemMockupStudio.tsx`), Virtual Expo overview (`TradeExpoHub.tsx`), dynamic SEO manager (`seoManager.ts`), `hreflang` + updated `sitemap.xml`, and 6 Ecosystem adapters (`NEXO ERP`, `NEXO ONE`, `VinaOffice`, `Socivi`, `BizBox`, `ROAR Coffee`).
-- **Docs:** Added `VERCEL_DEPLOYMENT.md`, `TRADE_ROOM_ARCHITECTURE.md`, `SUPPLIER_ONBOARDING.md`, `SERVICE_MARKETPLACE.md`, `DATA_MODEL.md`, `RELEASE_V4.9.md`.
+- **CI Repair & Security Suite:** Added `firebase.json`, upgraded `.github/workflows/security-tests.yml` to Eclipse Temurin **JDK 25**, **Node.js 22 LTS**, pinned **`firebase-tools@16.0.1`**, `workflow_dispatch`, isolated `--project demo-vietsource-test`, reproducible `package.json` scripts, and expanded `firestore.rules.test.ts` to execute all **38** live assertions.
+- **Enterprise & Global Procurement OS (`V5.0`):** `enterpriseService.ts` + `EnterpriseCenter.tsx` (11 org types, 10 RBAC roles, workspace switcher, member invites, multi-line requisitions, 100% Split Award validation, deterministic supplier scorecards).
+- **Trade Services Execution (`V5.1`):** Upgraded `platformOpsService.ts` + `TradeServicesMarketplace.tsx` to **19 categories**, **8 transaction models**, **9-stage execution workflow**, order attachment, and unified request inbox.
+- **Partner & Agent Network (`V5.2`):** `partnerService.ts` + `PartnerCenterHub.tsx` (9 partner types, anti-self-referral enforcement, duplicate lead detection, capped 0–25% Sandbox commission ledger, NEXO One readiness).
+- **Intelligence, Copilot & Entry Journeys (`V5.3`–`V5.4`):** `TradeIntelligenceHub.tsx` (catalog counts vs estimated demand), `AiTradeCopilot.tsx` (rule-first, human confirmation required), and 6-journey `EntryJourneysStrip.tsx`.
+- **Unit, API Integration & Concurrency Tests:** `tests/unit/enterpriseCore.test.ts` + `tests/unit/apiAndConcurrency.test.ts` (**23/23 passing, 69 assertions**) and Playwright spec `tests/e2e/vietsource-smoke.spec.ts`.
 
-### Security
-- Deployed 23 hardened Firestore collections (`firestore.rules` ESLint exit 0).
-- All payment/escrow/billing flows locked strictly to `sandbox_disabled` / Demo mode.
+### Fixed & Hardened
+- **Smart Trade Room Integrity:** `ensureTradeRoom()` converted to transactional create-if-absent (never resets stage, quotes, disputes, split-shipping, participants, or `createdAt`); atomic `writeBatch` for quote revisions, stage transitions, and audit events; latest-50 descending message query with cursor pagination; unread counter; idempotent failed-send retry queue; authoritative role derivation.
+- **Server AI Safety Gates:** `server/aiSourcingHandler.ts` disables paid AI by default (`AI_ENABLED=false`), enforces strict runtime schema rejection (no silent coercion), separates `authenticated` vs `emailVerified`, allowlists `AI_MODEL`, exposes pluggable `QuotaStore`, and surfaces a one-click non-AI fallback button in `AiSourcingHub.tsx`.
+- **Firestore Security Rules (29 collections):** Enforced `senderRole` anti-impersonation and `affectedKeys().hasOnly(...)` on `trade_rooms`; added zero-trust rules for `organizations`, `procurement_requisitions`, `service_orders`, `partners`, `partner_referrals`, and append-only `commission_ledger` (`allow delete: if false`).
 
-## [4.4.0] — 2026-12-21
-- Global Trade Ecosystem baseline: `env.ts`, `urlRouter.ts`, `useSourcingBoard.ts`, 8 supplier types, initial Smart Trade Room, AI Sourcing v1, Growth entitlements, and initial audit/feature docs.
+### Prior Baseline
+- **V4.8.0 (`v4.9.0-rc.1`) — 2026-12-22:** Vercel Serverless handlers (`/api/health`, `/api/version`, `/api/ai/sourcing`), 23 Firestore collections, initial Smart Trade Room, Onboarding Wizard, Buying Office, 3-tier Factory Passport, 15 Export Collections, AI Sourcing 2.0, OEM Studio, Virtual Expo, dynamic SEO, and 6 mock ecosystem adapters.
+- **V4.4.0 — 2026-12-21:** Global Trade Ecosystem baseline.

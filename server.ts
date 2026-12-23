@@ -61,10 +61,34 @@ async function createServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const enableLocalHmr = process.env.ENABLE_LOCAL_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
+    const disableClientWsPlugin = {
+      name: 'vietsource-disable-hmr-ws-client',
+      enforce: 'post' as const,
+      transform(code: string, id: string) {
+        const cleanId = id.split('?', 1)[0];
+        if (!cleanId.endsWith('/@vite/client') && !cleanId.endsWith('/dist/client/client.mjs')) {
+          return null;
+        }
+        if (!code.includes('transport.connect(createHMRHandler(handleMessage));')) {
+          return null;
+        }
+        return {
+          code: code
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket disabled in middleware mode */'
+            )
+            .replace('ws.send(JSON.stringify(data));', 'ws?.send(JSON.stringify(data));'),
+          map: null,
+        };
+      },
+    };
     const vite = await createViteServer({
+      plugins: enableLocalHmr ? [] : [disableClientWsPlugin],
       server: {
         middlewareMode: true,
-        hmr: enableLocalHmr ? { server: httpServer } : false,
+        hmr: enableLocalHmr,
+        ws: enableLocalHmr ? { server: httpServer } : false,
         watch: enableLocalHmr ? {} : null,
       },
       appType: 'spa',

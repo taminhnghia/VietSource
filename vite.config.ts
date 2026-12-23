@@ -13,7 +13,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         devOptions: {
-          enabled: true,
+          enabled: process.env.ENABLE_DEV_PWA === 'true',
           type: 'module',
         },
         includeAssets: [
@@ -128,11 +128,14 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // HMR and Vite WebSocket are disabled in AI Studio unless ENABLE_LOCAL_HMR=true.
+      // Do not enable file watching by default to prevent flickering during agent edits.
+      hmr: process.env.ENABLE_LOCAL_HMR === 'true' && process.env.DISABLE_HMR !== 'true',
+      ws: process.env.ENABLE_LOCAL_HMR === 'true' && process.env.DISABLE_HMR !== 'true' ? undefined : (false as const),
+      watch:
+        process.env.ENABLE_LOCAL_HMR === 'true' && process.env.DISABLE_HMR !== 'true'
+          ? {}
+          : null,
     },
   };
 });

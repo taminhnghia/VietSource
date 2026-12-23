@@ -223,9 +223,18 @@ export function AiSourcingHub({
         </div>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-            <span>{errorMsg}</span>
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleAnalyzeByRules}
+              className="shrink-0 px-3 py-1.5 text-[11px] font-semibold bg-amber-900 text-white rounded-lg hover:bg-amber-800"
+            >
+              {isVi ? 'Chạy lọc quy tắc ngay' : 'Run Rule Match Now'}
+            </button>
           </div>
         )}
       </div>

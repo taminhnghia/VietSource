@@ -1,19 +1,21 @@
-# VietSource Global — Feature Matrix (V4.8.0 / V4.9 RC)
+# VietSource Global — Feature Matrix (`v4.8.0` / `v4.9.0-rc.2`)
 
-| Domain | Feature | Status | Persistence / Backend | Notes |
+Status legend: **FULL** (implemented & unit/lint/build verified) · **PARTIAL** (needs live CI/external backend) · **SANDBOX ONLY** (financials locked) · **MOCK ADAPTER** (awaiting partner API credentials).
+
+| Domain | Module / Feature | Status | Persistence / Backend | Notes |
 |---|---|---|---|---|
-| **V4.5 API** | `GET /api/health`, `GET /api/version`, `POST /api/ai/sourcing` | FULL | Shared `server/aiSourcingHandler.ts` + `api/*.ts` + `server.ts` | Works in both Vercel Serverless & AI Studio dev; JSON 404 for unknown `/api/*` |
-| **V4.5 AI Safety** | Runtime schema check, 18s timeout, rate limit, daily quota, Bearer auth check | FULL | Server-side only | Graceful `503 AI_NOT_CONFIGURED` if key missing |
-| **V4.5 Security** | 23-collection Firestore Rules (`firestore.rules`) | FULL (DEPLOYED) | Firestore Security Rules | ESLint exit 0; includes `trade_rooms`, `service_listings`, `sourcing_requests` |
-| **V4.5 Testing** | Executable `@firebase/rules-unit-testing` suite (30 scenarios) | READY (CI) | `firestore.rules.test.ts` + GitHub Actions | Needs JRE 17+ to execute live assertions |
-| **V4.6 Trade Room** | Persistent 12-stage Smart Trade Room | FULL | Firestore `/trade_rooms/{id}` + immutable subcollections | Room-scoped reset prevents cross-order leakage; financial mode locked Sandbox |
-| **V4.7 Onboarding** | Supplier (8 types) & Buyer (7 types) Wizard | FULL | `localStorage` draft + Firestore `/sourcing_requests` | Completion score; non-admin locked to `draft`/`submitted` |
-| **V4.7 Passport** | 3-Tier Vietnam Factory Passport | FULL | `DigitalPassportHub.tsx` + Firestore `product_passports` | Self-Declared vs Platform-Reviewed vs 3rd-Party Verified |
-| **V4.7 Buying Office** | Managed Sourcing Requests (7 services) | FULL | Firestore `/sourcing_requests` | Local draft + authenticated Firestore submission |
-| **V4.8 Services** | Trade Services Marketplace (16 categories) | FULL | Firestore `/service_listings` + Demo fallback | Fixed/RFQ/Recurring/Bundle + Sandbox 2.5% fee estimator |
-| **V4.9 Collections** | 15 Vietnam Export Industry Landing Views | FULL | Existing catalog + Demo labels | Filter by province, supplier type, cert, MOQ |
-| **V4.9 AI 2.0** | Multilingual Sourcing 2.0 (VI/EN/ZH/JA/KO) | FULL | `aiSourcingMatcher.ts` + server AI endpoint | 6-factor score, missing requirements, provenance |
-| **V4.9 OEM & Expo** | 10-Stage OEM Workflow & Virtual Expo Overview | FULL | `OemMockupStudio.tsx`, `TradeExpoHub.tsx` | Links into RFQ & Firestore factory tour booking |
-| **V4.9 SEO** | Dynamic title/meta/canonical + `hreflang` + `sitemap.xml` | FULL | `src/lib/seoManager.ts`, `index.html` | Updates dynamically per route/lang/product/supplier |
-| **Ecosystem** | NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee | MOCK ADAPTER | `src/integrations/ecosystemAdapters.ts` | Idempotency keys, retry policy, scopes, sync logs |
-| **Finance** | Escrow, Net-30/60, Factoring, Billing | SANDBOX ONLY | Disabled by default | Zero real money movement |
+| **CI & Security** | `firebase.json` + JDK 25 / Node 22 / `firebase-tools@16.0.1` workflow + 38 executable assertions | READY (CI) | `.github/workflows/security-tests.yml`, `firestore.rules.test.ts` | Local container lacks Java; run in GitHub Actions |
+| **API & AI Safety** | `GET /api/health`, `GET /api/version`, `POST /api/ai/sourcing` | FULL | `server/aiSourcingHandler.ts`, `api/*.ts`, `server.ts` | Verified HTTP 200/503/404 locally; paid AI disabled by default (`AI_ENABLED=false`) |
+| **Firestore Rules** | 29-collection Zero-Trust Security Rules | FULL (DEPLOYED) | `firestore.rules`, `firebase-blueprint.json` | ESLint exit 0; deployed to `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692` |
+| **Smart Trade Room** | 12-stage room, create-if-absent tx, atomic `writeBatch`, pagination, retry queue, role check | FULL | `/trade_rooms/{id}` + immutable subcollections | `financialMode` locked `sandbox_disabled` |
+| **Enterprise OS (V5.0)** | 11 org types, 10 roles, workspace switcher, invites, requisitions, Split Award, Scorecard | FULL (SANDBOX) | `/organizations`, `/procurement_requisitions` | Budgets & commitments simulated |
+| **Trade Services (V5.1)** | 19 categories, 8 pricing models, 9-stage workflow, inbox, order attachment | FULL (SANDBOX) | `/service_listings`, `/service_orders` | Billing disabled; fee estimator 2.5% preview |
+| **Partner Network (V5.2)** | 9 partner types, anti-self-ref, duplicate guard, capped Sandbox commission ledger | FULL (SANDBOX) | `/partners`, `/partner_referrals`, `/commission_ledger` | Ledger delete blocked even for admin; no real payouts |
+| **Onboarding & Buying Office** | Supplier (8 types), Buyer (7 types), Managed Sourcing (7 services) | FULL | `localStorage` draft + `/sourcing_requests` | Non-admin locked to `draft`/`submitted` |
+| **Factory Passport & OEM** | 3-tier Factory Passport, 10-stage OEM Studio, Compliance Vault | FULL | `DigitalPassportHub.tsx`, `OemMockupStudio.tsx` | Clear Self-Declared vs Verified labels |
+| **Collections & Intel (V5.3)** | 15 Vietnam Export Collections + Trade Intelligence Dashboard | FULL | Existing catalog + labeled reference estimates | Live catalog counts separated from est. growth |
+| **AI Sourcing & Copilot** | Multilingual rule matcher (VI/EN/ZH/JA/KO), 6-factor score, human-confirmed Copilot | FULL | `aiSourcingMatcher.ts`, `AiTradeCopilot.tsx` | Zero paid AI required in demo mode |
+| **Entry Journeys (UX)** | 6 persona journeys (`buy`, `sell`, `services`, `agent`, `factory`, `oem`) + lazy loading | FULL | `EntryJourneysStrip.tsx`, `SuppliersDirectoryView.tsx` | Code-split hubs keep initial bundle lighter |
+| **Ecosystem (V5.4)** | NEXO ERP, NEXO ONE, VinaOffice, Socivi, BizBox, ROAR Coffee | MOCK ADAPTER | `src/integrations/ecosystemAdapters.ts` | Idempotency keys, retry policy, scopes |
+| **Real Financials** | Live Payments, Escrow, Credit, Factoring, Automated Commission Payouts | DISABLED | Locked by flags & Firestore rules | Activated only after licensed providers & KYC |
+| **Browser E2E / Vercel Probe** | Playwright Chromium smoke & live `vietsource.vercel.app` endpoint probe | PARTIAL | `tests/e2e/vietsource-smoke.spec.ts` | Spec ready; run in CI / post-deploy |
