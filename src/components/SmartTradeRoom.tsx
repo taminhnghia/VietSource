@@ -282,7 +282,7 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
         { stage },
         user.uid,
         `Stage transitioned from ${currentStage} to ${stage} by ${authoritativeRole}`,
-        { eventType: 'stage_transition' },
+        { eventType: 'stage_transition', expectedRevisionNumber: Number(roomDoc.revisionNumber ?? 0) },
       );
       setStatusNotice(null);
     } catch (err) {
@@ -349,19 +349,24 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
     if (roomDoc && user && authoritativeRole) {
       setBusy(true);
       try {
-        await addTradeRoomQuoteRevision(roomDoc.id, user.uid, {
+        const res = await addTradeRoomQuoteRevision(roomDoc.id, user.uid, {
           version: nextVersion,
           unitPriceUsd: price,
           incoterm: newQuoteIncoterm,
           leadDays: Number(newQuoteDays) || 21,
           note: isVi ? `Điều chỉnh bởi ${authoritativeRole}` : `Updated by ${authoritativeRole}`,
+          expectedRevisionNumber: Number(roomDoc.revisionNumber ?? 0),
         });
         setNewQuotePrice('');
         setShowQuoteForm(false);
         setStatusNotice(
-          isVi
-            ? `Đã lưu đồng bộ báo giá ${nextVersion} và nhật ký kiểm toán.`
-            : `Atomically saved quote ${nextVersion} with audit entry.`,
+          res.idempotentReplay
+            ? isVi
+              ? `Đã phát hiện gửi trùng — giữ nguyên báo giá ${nextVersion} (rev ${res.revisionNumber}).`
+              : `Idempotent replay detected — kept existing quote ${nextVersion} (rev ${res.revisionNumber}).`
+            : isVi
+              ? `Đã lưu giao dịch báo giá ${nextVersion} [rev ${res.revisionNumber}] và nhật ký kiểm toán.`
+              : `Transactionally saved quote ${nextVersion} [rev ${res.revisionNumber}] with audit entry.`,
         );
       } catch (err) {
         setStatusNotice(err instanceof Error ? err.message : 'Failed to save quote revision.');
@@ -395,7 +400,7 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
         { splitOrderTag: splitTag.slice(0, 60), partialShipmentNote: partialNote.slice(0, 300) },
         user.uid,
         `Updated split order / partial shipment schedule`,
-        { eventType: 'split_shipping_updated' },
+        { eventType: 'split_shipping_updated', expectedRevisionNumber: Number(roomDoc.revisionNumber ?? 0) },
       );
       setStatusNotice(
         isVi
@@ -419,7 +424,7 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
           { disputeStatus: 'opened_sandbox' },
           user.uid,
           `[Sandbox Dispute] ${clean}`,
-          { eventType: 'dispute_sandbox' },
+          { eventType: 'dispute_sandbox', expectedRevisionNumber: Number(roomDoc.revisionNumber ?? 0) },
         );
         setDisputeNote('');
       } catch (err) {

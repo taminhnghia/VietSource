@@ -79,6 +79,9 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 36, suite: 'v5_enterprise', name: 'Commission Ledger Deletion Block (Even Admin)', collectionPath: '/commission_ledger/com_01', operation: 'delete', actor: 'admin', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'allow delete: if false' },
   { id: 37, suite: 'v5_enterprise', name: 'Service Order Live Financial Mode Spoof', collectionPath: '/service_orders/so_live', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'financialMode == sandbox_disabled required' },
   { id: 38, suite: 'positive', name: 'Authorized Buyer Creates Sandbox Service Order', collectionPath: '/service_orders/so_ok', operation: 'create', actor: 'buyerA', expectedResult: 'ALLOWED', enforcedByRule: 'buyerUid == auth.uid + stage == requested + sandbox_disabled' },
+  { id: 39, suite: 'v5_enterprise', name: 'Active Org Member Reads Organization Without Ownership', collectionPath: '/organizations/org_team', operation: 'get', actor: 'staffC', expectedResult: 'ALLOWED', enforcedByRule: 'request.auth.uid in resource.data.memberUids' },
+  { id: 40, suite: 'v5_enterprise', name: 'Non-Member Denied Access to Team Organization', collectionPath: '/organizations/org_team', operation: 'get', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember rejects outsiders' },
+  { id: 41, suite: 'v5_enterprise', name: 'Stale Trade Room revisionNumber Update Rejected', collectionPath: '/trade_rooms/room_occ', operation: 'update', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'incoming.revisionNumber == existing.revisionNumber + 1' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -217,6 +220,20 @@ async function runEmulatorSuite() {
         id: 'org_a', ownerUid: 'buyerA', name: 'EU Buyer GmbH', orgType: 'buyer_enterprise',
         country: 'Germany', verificationStatus: 'unverified_demo',
         departments: ['Procurement'], branches: ['Hamburg'], createdAt: ts, updatedAt: ts,
+      });
+      await setDoc(doc(db, 'organizations', 'org_team'), {
+        id: 'org_team', ownerUid: 'buyerA', name: 'Shared Procurement Org', orgType: 'buyer_enterprise',
+        country: 'Germany', verificationStatus: 'unverified_demo',
+        departments: ['Procurement'], branches: ['Hamburg'], memberUids: ['buyerA', 'staffC'],
+        createdAt: ts, updatedAt: ts,
+      });
+      await setDoc(doc(db, 'trade_rooms', 'room_occ'), {
+        id: 'room_occ', orderId: 'ord_02', orderCode: 'VS-2026-002',
+        buyerUid: 'buyerA', buyerName: 'Buyer A',
+        supplierId: 'sup_b', supplierOwnerUid: 'supplierB', supplierName: 'Viet Factory B',
+        stage: 'negotiation', financialMode: 'sandbox_disabled',
+        splitOrderTag: '', partialShipmentNote: '', activeQuoteVersion: 'v1.0',
+        disputeStatus: 'none', revisionNumber: 2, createdAt: ts, updatedAt: ts,
       });
       await setDoc(doc(db, 'commission_ledger', 'com_01'), {
         id: 'com_01', partnerOwnerUid: 'supplierB', amountUsd: 120,
@@ -426,6 +443,14 @@ async function runEmulatorSuite() {
         id: 'so_ok', buyerUid: 'buyerA', providerOwnerUid: 'supplierB',
         stage: 'requested', financialMode: 'sandbox_disabled', estimatedFeeUsd: 250,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+    await check(39, 'ALLOW: Active Org Member Reads Organization Without Ownership', () =>
+      assertSucceeds(getDoc(doc(staffDb, 'organizations', 'org_team'))));
+    await check(40, 'DENY: Non-Member Denied Access to Team Organization', () =>
+      assertFails(getDoc(doc(supplierDb, 'organizations', 'org_team'))));
+    await check(41, 'DENY: Stale Trade Room revisionNumber Update Rejected', () =>
+      assertFails(updateDoc(doc(buyerDb, 'trade_rooms', 'room_occ'), {
+        stage: 'sample', revisionNumber: 2, updatedAt: serverTimestamp(),
       })));
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);

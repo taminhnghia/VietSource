@@ -1,5 +1,19 @@
 # Changelog — VietSource Global
 
+## [4.8.0] (`v5.7.0-rc.1`) — 2026-12-23 (Mega Prompt 04: V5.5–V5.7)
+### Added
+- **Master Data & Safe CSV Import (`V5.5`–`V5.6`):** Added `src/data/vietnamMasterData.ts` (18 Vietnam export industries `IND-01`..`IND-18`, units, Incoterms, export markets, packaging, OEM requirements, certifications, 19 trade service categories), `src/lib/csvImporter.ts` (RFC-4180 parser, formula-injection neutralization, deduplication, dry-run preview, rollback snapshot stack), and `src/components/CsvImportTool.tsx`.
+- **Ecosystem Adapters (`V5.7`):** Added `src/lib/ecosystemAdapters.ts` with 6 modular `sandbox_disabled` adapters (`liveSyncEnabled: false`) for NEXO ERP, NEXO ONE, VinaOffice, SOCIVI, BIZBOX, and ROAR Coffee wired into `EnterpriseCenter.tsx`.
+- **Playwright E2E CI & Config:** Added `@playwright/test` devDependency, `playwright.config.ts` (desktop Chrome + Pixel 7 mobile), expanded `tests/e2e/vietsource-smoke.spec.ts`, and added a `playwright-e2e` job to `.github/workflows/security-tests.yml` (preserving JDK 25 / Node 22 / pinned `firebase-tools@16.0.1`).
+- **Docs:** Added `docs/MASTER_DATA_ARCHITECTURE.md`, `docs/USER_GUIDE.md`, `docs/ADMIN_OPERATIONS_GUIDE.md`, and `docs/RELEASE_V5.7.md`.
+- **Tests:** Expanded `firestore.rules.test.ts` to **41 scenarios** (#39 active org member read, #40 non-member denied, #41 stale Trade Room `revisionNumber` denied) and added `tests/unit/megaPrompt04.test.ts` (**30/30 unit tests passing, 121 assertions**).
+
+### Fixed & Hardened
+- **Smart Trade Room Optimistic Concurrency & Idempotency:** Added monotonic `revisionNumber` and `payloadFingerprint` across `firestore.rules` and `src/services/tradeRoomService.ts`; upgraded `updateTradeRoomMeta()` and `addTradeRoomQuoteRevision()` to `runTransaction` with conflict detection (`TradeRoomConflictError`, `IDEMPOTENCY_PAYLOAD_CONFLICT`) and idempotent replay.
+- **Enterprise Org Membership & 17-Stage Procurement:** Added `memberUids`, `approvalThresholdUsd`, `budgetTotalUsd`, active org member read access, verified-email invite self-acceptance (`invited -> active`), 17-stage `lifecycleStage` allowlist, budget approval policy, and revoked-member controls across `firestore.rules`, `src/services/enterpriseService.ts`, and `src/components/EnterpriseCenter.tsx`.
+- **Accessibility, SEO & Cleanup:** Removed generated `dev-dist/`, updated `.gitignore`, aligned version constants across `package.json`, `src/lib/appVersion.ts`, and `server/aiSourcingHandler.ts`, improved `EntryJourneysStrip.tsx` ARIA/focus-visible, updated `seoManager.ts` (`noindex, nofollow` on `workspace`), `public/robots.txt`, and `public/sitemap.xml`.
+- **Dev Server Stability:** Eliminated Vite 8 WebSocket auto-connect error and `SendBeforeConnectError` from leftover `dev-sw` workers without affecting production PWA.
+
 ## [4.8.0] (`v4.9.0-rc.2`) — 2026-12-23 (Mega Upgrade 03 & 03B)
 ### Added
 - **CI Repair & Security Suite:** Added `firebase.json`, upgraded `.github/workflows/security-tests.yml` to Eclipse Temurin **JDK 25**, **Node.js 22 LTS**, pinned **`firebase-tools@16.0.1`**, `workflow_dispatch`, isolated `--project demo-vietsource-test`, reproducible `package.json` scripts, and expanded `firestore.rules.test.ts` to execute all **38** live assertions.

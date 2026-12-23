@@ -63,6 +63,49 @@ export const ENTERPRISE_ROLES: { key: EnterpriseRole; vi: string; en: string }[]
   { key: 'viewer', vi: 'Chỉ xem', en: 'Viewer' },
 ];
 
+export type ProcurementLifecycleStage =
+  | 'requisition'
+  | 'budget_validation'
+  | 'approval'
+  | 'rfq'
+  | 'shortlisting'
+  | 'quote_comparison'
+  | 'negotiation'
+  | 'sample_approval'
+  | 'award'
+  | 'purchase_order'
+  | 'contract'
+  | 'production'
+  | 'inspection'
+  | 'delivery'
+  | 'acceptance'
+  | 'evaluation'
+  | 'repeat_order';
+
+export const PROCUREMENT_LIFECYCLE_STAGES: {
+  key: ProcurementLifecycleStage;
+  vi: string;
+  en: string;
+}[] = [
+  { key: 'requisition', vi: '1. Yêu cầu mua', en: '1. Requisition' },
+  { key: 'budget_validation', vi: '2. Kiểm ngân sách', en: '2. Budget Check' },
+  { key: 'approval', vi: '3. Phê duyệt', en: '3. Approval' },
+  { key: 'rfq', vi: '4. Phát hành RFQ', en: '4. RFQ' },
+  { key: 'shortlisting', vi: '5. Chọn danh sách ngắn', en: '5. Shortlisting' },
+  { key: 'quote_comparison', vi: '6. So sánh báo giá', en: '6. Quote Matrix' },
+  { key: 'negotiation', vi: '7. Đàm phán', en: '7. Negotiation' },
+  { key: 'sample_approval', vi: '8. Duyệt mẫu', en: '8. Sample Approval' },
+  { key: 'award', vi: '9. Trao thầu', en: '9. Supplier Award' },
+  { key: 'purchase_order', vi: '10. Đơn mua PO', en: '10. Purchase Order' },
+  { key: 'contract', vi: '11. Hợp đồng', en: '11. Contract' },
+  { key: 'production', vi: '12. Sản xuất', en: '12. Production' },
+  { key: 'inspection', vi: '13. Kiểm định QC', en: '13. Inspection' },
+  { key: 'delivery', vi: '14. Giao hàng', en: '14. Delivery' },
+  { key: 'acceptance', vi: '15. Nghiệm thu', en: '15. Acceptance' },
+  { key: 'evaluation', vi: '16. Đánh giá NCC', en: '16. Evaluation' },
+  { key: 'repeat_order', vi: '17. Đặt lại', en: '17. Repeat Order' },
+];
+
 export interface EnterpriseOrganization {
   id: string;
   ownerUid: string;
@@ -72,6 +115,9 @@ export interface EnterpriseOrganization {
   verificationStatus: 'unverified_demo' | 'pending_review' | 'verified';
   departments: string[];
   branches: string[];
+  memberUids?: string[];
+  approvalThresholdUsd?: number;
+  budgetTotalUsd?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -81,6 +127,8 @@ export interface OrganizationMember {
   email: string;
   role: EnterpriseRole;
   status: 'invited' | 'active' | 'revoked';
+  memberUid?: string;
+  acceptedAt?: unknown;
   createdAt?: unknown;
 }
 
@@ -93,6 +141,7 @@ export interface ProcurementRequisition {
   budgetUsd: number;
   currency: string;
   status: 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'cancelled';
+  lifecycleStage?: ProcurementLifecycleStage;
   linesCount: number;
   splitAwardEnabled: boolean;
   createdAt?: unknown;
@@ -118,6 +167,67 @@ export interface SupplierScorecardRow {
 
 const safeId = (prefix: string) =>
   `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+/**
+ * Validates forward/repeat transitions across the 17-stage global procurement lifecycle.
+ */
+export function canTransitionProcurementStage(
+  current: ProcurementLifecycleStage,
+  target: ProcurementLifecycleStage,
+): boolean {
+  if (current === target) return true;
+  if (current === 'evaluation' && target === 'repeat_order') return true;
+  if (current === 'repeat_order' && target === 'rfq') return true;
+  const fromIdx = PROCUREMENT_LIFECYCLE_STAGES.findIndex((s) => s.key === current);
+  const toIdx = PROCUREMENT_LIFECYCLE_STAGES.findIndex((s) => s.key === target);
+  if (fromIdx < 0 || toIdx < 0) return false;
+  return toIdx === fromIdx + 1;
+}
+
+/**
+ * Checks whether an authenticated user belongs to an organization as owner or active member.
+ */
+export function isActiveOrgMemberClient(org: EnterpriseOrganization, uid: string | undefined): boolean {
+  if (!uid) return false;
+  if (org.ownerUid === uid) return true;
+  return Array.isArray(org.memberUids) && org.memberUids.includes(uid);
+}
+
+/**
+ * Validates department budget against organization approval policy threshold.
+ */
+export function evaluateBudgetApprovalPolicy(params: {
+  budgetUsd: number;
+  approvalThresholdUsd: number;
+  departmentRemainingUsd: number;
+}): {
+  withinDepartmentBudget: boolean;
+  requiresExecutiveApproval: boolean;
+  policyLabel: 'auto_eligible' | 'executive_approval_required' | 'over_budget';
+} {
+  const budget = Math.max(0, Number(params.budgetUsd) || 0);
+  const threshold = Math.max(0, Number(params.approvalThresholdUsd) || 0);
+  const remaining = Math.max(0, Number(params.departmentRemainingUsd) || 0);
+  if (budget > remaining) {
+    return {
+      withinDepartmentBudget: false,
+      requiresExecutiveApproval: true,
+      policyLabel: 'over_budget',
+    };
+  }
+  if (budget > threshold) {
+    return {
+      withinDepartmentBudget: true,
+      requiresExecutiveApproval: true,
+      policyLabel: 'executive_approval_required',
+    };
+  }
+  return {
+    withinDepartmentBudget: true,
+    requiresExecutiveApproval: false,
+    policyLabel: 'auto_eligible',
+  };
+}
 
 /**
  * Pure validator ensuring multi-supplier split award percentages are non-negative,
@@ -180,6 +290,8 @@ export async function createEnterpriseOrg(params: {
   country: string;
   departments: string[];
   branches: string[];
+  approvalThresholdUsd?: number;
+  budgetTotalUsd?: number;
 }): Promise<string> {
   const id = safeId('org');
   await setDoc(doc(db, 'organizations', id), {
@@ -191,20 +303,38 @@ export async function createEnterpriseOrg(params: {
     verificationStatus: 'unverified_demo',
     departments: params.departments.filter(Boolean).slice(0, 20),
     branches: params.branches.filter(Boolean).slice(0, 20),
+    memberUids: [params.ownerUid],
+    approvalThresholdUsd: Math.max(0, Number(params.approvalThresholdUsd ?? 10000)),
+    budgetTotalUsd: Math.max(0, Number(params.budgetTotalUsd ?? 250000)),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
   return id;
 }
 
-export async function fetchMyOrganizations(ownerUid: string): Promise<EnterpriseOrganization[]> {
-  try {
-    const q = query(collection(db, 'organizations'), where('ownerUid', '==', ownerUid), limit(15));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as EnterpriseOrganization);
-  } catch {
-    return [];
+export async function fetchMyOrganizations(uid: string): Promise<EnterpriseOrganization[]> {
+  const byId = new Map<string, EnterpriseOrganization>();
+  const ownerQ = query(collection(db, 'organizations'), where('ownerUid', '==', uid), limit(15));
+  const ownerSnap = await getDocs(ownerQ);
+  for (const d of ownerSnap.docs) {
+    byId.set(d.id, d.data() as EnterpriseOrganization);
   }
+  const memberQ = query(
+    collection(db, 'organizations'),
+    where('memberUids', 'array-contains', uid),
+    limit(15),
+  );
+  const memberSnap = await getDocs(memberQ);
+  for (const d of memberSnap.docs) {
+    byId.set(d.id, d.data() as EnterpriseOrganization);
+  }
+  return Array.from(byId.values());
+}
+
+export async function fetchOrgMembers(orgId: string): Promise<OrganizationMember[]> {
+  const q = query(collection(db, 'organizations', orgId, 'members'), limit(50));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrganizationMember, 'id'>) }));
 }
 
 export async function inviteOrgMember(
@@ -222,6 +352,38 @@ export async function inviteOrgMember(
   return memberId;
 }
 
+export async function acceptOrgInvite(
+  orgId: string,
+  memberId: string,
+  memberUid: string,
+): Promise<void> {
+  const { updateDoc } = await import('firebase/firestore');
+  await updateDoc(doc(db, 'organizations', orgId, 'members', memberId), {
+    status: 'active',
+    memberUid,
+    acceptedAt: serverTimestamp(),
+  });
+}
+
+export async function revokeOrgMember(
+  orgId: string,
+  memberId: string,
+  memberUid?: string,
+): Promise<void> {
+  const { arrayRemove, updateDoc, writeBatch } = await import('firebase/firestore');
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'organizations', orgId, 'members', memberId), {
+    status: 'revoked',
+  });
+  if (memberUid) {
+    batch.update(doc(db, 'organizations', orgId), {
+      memberUids: arrayRemove(memberUid),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+}
+
 export async function createProcurementRequisition(params: {
   orgId: string;
   requesterUid: string;
@@ -232,6 +394,7 @@ export async function createProcurementRequisition(params: {
   linesCount: number;
   splitAwardEnabled: boolean;
   status: 'draft' | 'pending_approval';
+  lifecycleStage?: ProcurementLifecycleStage;
 }): Promise<string> {
   const id = safeId('prq');
   await setDoc(doc(db, 'procurement_requisitions', id), {
@@ -243,6 +406,7 @@ export async function createProcurementRequisition(params: {
     budgetUsd: Math.min(50_000_000, Math.max(0, Number(params.budgetUsd) || 0)),
     currency: params.currency.slice(0, 8),
     status: params.status,
+    lifecycleStage: params.lifecycleStage || 'requisition',
     linesCount: Math.min(50, Math.max(1, Math.round(params.linesCount || 1))),
     splitAwardEnabled: Boolean(params.splitAwardEnabled),
     createdAt: serverTimestamp(),
@@ -251,16 +415,35 @@ export async function createProcurementRequisition(params: {
   return id;
 }
 
+export async function transitionRequisitionStatus(
+  reqId: string,
+  status: ProcurementRequisition['status'],
+  lifecycleStage?: ProcurementLifecycleStage,
+): Promise<void> {
+  const { updateDoc } = await import('firebase/firestore');
+  await updateDoc(doc(db, 'procurement_requisitions', reqId), {
+    status,
+    ...(lifecycleStage ? { lifecycleStage } : {}),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function fetchMyRequisitions(requesterUid: string): Promise<ProcurementRequisition[]> {
-  try {
-    const q = query(
-      collection(db, 'procurement_requisitions'),
-      where('requesterUid', '==', requesterUid),
-      limit(25),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as ProcurementRequisition);
-  } catch {
-    return [];
-  }
+  const q = query(
+    collection(db, 'procurement_requisitions'),
+    where('requesterUid', '==', requesterUid),
+    limit(25),
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => d.data() as ProcurementRequisition);
+}
+
+export async function fetchOrgRequisitions(orgId: string): Promise<ProcurementRequisition[]> {
+  const q = query(
+    collection(db, 'procurement_requisitions'),
+    where('orgId', '==', orgId),
+    limit(50),
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => d.data() as ProcurementRequisition);
 }

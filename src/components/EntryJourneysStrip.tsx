@@ -75,7 +75,11 @@ const JOURNEYS: {
 export function EntryJourneysStrip({ lang, onSelectJourney }: EntryJourneysStripProps) {
   const isVi = lang === 'vi';
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+    <div
+      role="region"
+      aria-label={isVi ? 'Chọn hành trình sử dụng VietSource' : 'Choose your VietSource journey'}
+      className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"
+    >
       {JOURNEYS.map((j) => {
         const Icon = j.icon;
         return (
@@ -83,9 +87,9 @@ export function EntryJourneysStrip({ lang, onSelectJourney }: EntryJourneysStrip
             key={j.key}
             type="button"
             onClick={() => onSelectJourney(j.key)}
-            className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-[#1D4ED8] hover:bg-blue-50/40 transition-colors space-y-1"
+            className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-[#1D4ED8] hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] transition-colors space-y-1"
           >
-            <Icon className="w-4 h-4 text-[#1D4ED8]" />
+            <Icon className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
             <div className="text-xs font-bold text-[#0F294A] leading-tight">
               {isVi ? j.vi : j.en}
             </div>

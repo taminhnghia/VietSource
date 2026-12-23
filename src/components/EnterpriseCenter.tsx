@@ -13,6 +13,7 @@ import { formatMoney } from '../i18n/translations';
 import { useAuth } from '../context/AuthContext';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 import {
+  acceptOrgInvite,
   computeSupplierScorecard,
   createEnterpriseOrg,
   createProcurementRequisition,
@@ -21,12 +22,19 @@ import {
   EnterpriseOrgType,
   EnterpriseOrganization,
   EnterpriseRole,
+  evaluateBudgetApprovalPolicy,
   fetchMyOrganizations,
   fetchMyRequisitions,
+  fetchOrgMembers,
   inviteOrgMember,
+  OrganizationMember,
+  PROCUREMENT_LIFECYCLE_STAGES,
   ProcurementRequisition,
+  revokeOrgMember,
   validateSplitAwards,
 } from '../services/enterpriseService';
+import { listEcosystemAdapters } from '../lib/ecosystemAdapters';
+import { CsvImportTool } from './CsvImportTool';
 
 interface EnterpriseCenterProps {
   suppliers: SupplierStorefront[];
@@ -37,11 +45,14 @@ interface EnterpriseCenterProps {
 export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenterProps) {
   const { user } = useAuth();
   const isVi = lang === 'vi';
-  const [subTab, setSubTab] = useState<'org' | 'procurement' | 'scorecard'>('org');
+  const [subTab, setSubTab] = useState<'org' | 'procurement' | 'scorecard' | 'import' | 'ecosystem'>('org');
   const [orgs, setOrgs] = useState<EnterpriseOrganization[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>('demo_org_01');
+  const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [reqs, setReqs] = useState<ProcurementRequisition[]>([]);
+  const [activityLog, setActivityLog] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Org creation state
   const [orgName, setOrgName] = useState('');
@@ -61,14 +72,33 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
 
   useEffect(() => {
     if (!user) return;
-    fetchMyOrganizations(user.uid).then((list) => {
-      if (list.length > 0) {
-        setOrgs(list);
-        setActiveOrgId(list[0].id);
-      }
-    });
-    fetchMyRequisitions(user.uid).then(setReqs);
+    fetchMyOrganizations(user.uid)
+      .then((list) => {
+        if (list.length > 0) {
+          setOrgs(list);
+          setActiveOrgId(list[0].id);
+        }
+        setErrorMsg(null);
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load organizations.');
+      });
+    fetchMyRequisitions(user.uid)
+      .then(setReqs)
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load requisitions.');
+      });
   }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user || !activeOrgId || activeOrgId.startsWith('demo_') || activeOrgId.startsWith('local_')) {
+      setMembers([]);
+      return;
+    }
+    fetchOrgMembers(activeOrgId)
+      .then(setMembers)
+      .catch(() => setMembers([]));
+  }, [activeOrgId, user?.uid]);
 
   const demoFallbackOrgs: EnterpriseOrganization[] = orgs.length
     ? orgs
@@ -211,6 +241,40 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
   };
 
   const totalBudget = reqs.reduce((sum, r) => sum + (r.budgetUsd || 0), 0);
+  const budgetPolicy = evaluateBudgetApprovalPolicy({
+    budgetUsd: Number(reqBudget) || 0,
+    approvalThresholdUsd: activeOrg.approvalThresholdUsd ?? 10000,
+    departmentRemainingUsd: Math.max(0, (activeOrg.budgetTotalUsd ?? 250000) - totalBudget),
+  });
+  const ecosystemAdapters = useMemo(() => listEcosystemAdapters(), []);
+
+  const appendLog = (entry: string) => {
+    setActivityLog((prev) => [`${new Date().toISOString().slice(11, 19)} · ${entry}`, ...prev.slice(0, 7)]);
+  };
+
+  const handleAcceptInvite = async (member: OrganizationMember) => {
+    if (!user) return;
+    try {
+      await acceptOrgInvite(activeOrg.id, member.id, user.uid);
+      setMembers(await fetchOrgMembers(activeOrg.id));
+      appendLog(`Accepted invite for ${member.email}`);
+      setNotice(isVi ? `Đã kích hoạt thành viên ${member.email}.` : `Activated membership for ${member.email}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to accept invite.');
+    }
+  };
+
+  const handleRevokeMember = async (member: OrganizationMember) => {
+    if (!user) return;
+    try {
+      await revokeOrgMember(activeOrg.id, member.id, member.memberUid);
+      setMembers(await fetchOrgMembers(activeOrg.id));
+      appendLog(`Revoked member ${member.email}`);
+      setNotice(isVi ? `Đã thu hồi quyền của ${member.email}.` : `Revoked membership for ${member.email}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to revoke member.');
+    }
+  };
 
   return (
     <section className="space-y-4">
@@ -230,8 +294,8 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
             </div>
             <p className="text-xs text-slate-600">
               {isVi
-                ? 'Hỗ trợ 11 loại hình tổ chức, 10 vai trò phân quyền, yêu cầu mua hàng nhiều dòng, chia đơn (Split Award) và bảng chấm điểm nhà cung cấp từ dữ liệu danh mục.'
-                : 'Supports 11 org types, 10 RBAC roles, multi-line requisitions, split-award validation, and catalog-derived supplier scorecards.'}
+                ? 'Hỗ trợ 11 loại hình tổ chức, 10 vai trò phân quyền, quy trình thu mua 17 giai đoạn, chia đơn (Split Award), nhập CSV an toàn và kết nối hệ sinh thái Sandbox.'
+                : 'Supports 11 org types, 10 RBAC roles, 17-stage procurement lifecycle, split awards, safe CSV import, and sandbox ecosystem adapters.'}
             </p>
           </div>
           <select
@@ -252,8 +316,10 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
           {(
             [
               { id: 'org', vi: 'Tổ chức & Phân quyền (10 vai trò)', en: 'Org & 10-Role RBAC' },
-              { id: 'procurement', vi: 'Thu mua & Chia đơn (Split Award)', en: 'Procurement & Split Award' },
-              { id: 'scorecard', vi: 'Danh sách duyệt & Bảng điểm NCC', en: 'Approved Suppliers & Scorecard' },
+              { id: 'procurement', vi: 'Thu mua 17 giai đoạn & Chia đơn', en: '17-Stage Procurement' },
+              { id: 'scorecard', vi: 'Bảng điểm NCC', en: 'Supplier Scorecard' },
+              { id: 'import', vi: 'Nhập CSV & Hoàn tác', en: 'CSV Import' },
+              { id: 'ecosystem', vi: 'Hệ sinh thái (Sandbox)', en: 'Ecosystem Adapters' },
             ] as const
           ).map((t) => (
             <button
@@ -270,6 +336,12 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
             </button>
           ))}
         </div>
+
+        {errorMsg && (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
+            {errorMsg}
+          </div>
+        )}
 
         {notice && (
           <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
@@ -366,6 +438,48 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
                   </div>
                 ))}
               </div>
+              {members.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#0F294A]">
+                    {isVi ? `Thành viên tổ chức (${members.length})` : `Organization Members (${members.length})`}
+                  </div>
+                  {members.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between gap-2 text-[11px] p-2 rounded bg-slate-50 border border-slate-100">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#0F294A] truncate">{m.email}</div>
+                        <div className="text-slate-500">{m.role} · {m.status}</div>
+                      </div>
+                      <div className="flex gap-1 shrink-0">
+                        {m.status === 'invited' && user?.email?.toLowerCase() === m.email.toLowerCase() && (
+                          <button
+                            type="button"
+                            onClick={() => handleAcceptInvite(m)}
+                            className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-600 text-white rounded"
+                          >
+                            {isVi ? 'Chấp nhận' : 'Accept'}
+                          </button>
+                        )}
+                        {m.status !== 'revoked' && activeOrg.ownerUid === user?.uid && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeMember(m)}
+                            className="px-2 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-800 rounded"
+                          >
+                            {isVi ? 'Thu hồi' : 'Revoke'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {activityLog.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 text-[10px] text-slate-500 font-mono space-y-0.5">
+                  {activityLog.slice(0, 4).map((l, i) => (
+                    <div key={i}>{l}</div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -446,6 +560,23 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
                   </div>
                 </div>
               )}
+
+              <div className="p-2 rounded-lg border text-[11px] bg-white border-slate-200 text-slate-700">
+                <span className="font-semibold text-[#0F294A]">
+                  {isVi ? 'Chính sách duyệt:' : 'Approval policy:'}
+                </span>{' '}
+                {budgetPolicy.policyLabel === 'over_budget'
+                  ? isVi
+                    ? 'Vượt ngân sách phòng ban — yêu cầu duyệt cấp cao'
+                    : 'Over department budget — executive review required'
+                  : budgetPolicy.policyLabel === 'executive_approval_required'
+                    ? isVi
+                      ? `Vượt ngưỡng ${formatMoney(activeOrg.approvalThresholdUsd ?? 10000, currency)} — cần phê duyệt lãnh đạo`
+                      : `Above ${formatMoney(activeOrg.approvalThresholdUsd ?? 10000, currency)} threshold — executive approval required`
+                    : isVi
+                      ? 'Trong hạn mức tự duyệt nội bộ'
+                      : 'Within auto-eligible threshold'}
+              </div>
 
               <button
                 type="button"
@@ -533,6 +664,60 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {subTab === 'procurement' && (
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div className="text-[11px] font-bold text-[#0F294A]">
+              {isVi ? 'Chu trình Thu mua Toàn cầu (17 giai đoạn)' : '17-Stage Global Procurement Lifecycle'}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PROCUREMENT_LIFECYCLE_STAGES.map((st, idx) => (
+                <span
+                  key={st.key}
+                  className={`px-2 py-1 rounded text-[10px] font-semibold border ${
+                    idx < 3
+                      ? 'bg-blue-50 text-[#1D4ED8] border-blue-200'
+                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {isVi ? st.vi : st.en}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {subTab === 'import' && <CsvImportTool lang={lang} />}
+
+        {subTab === 'ecosystem' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {ecosystemAdapters.map((adapter) => (
+              <div key={adapter.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-[#0F294A]">{adapter.displayName}</div>
+                  <DataProvenanceBadge provenance="sandbox" lang={lang} compact />
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {isVi ? adapter.scopeSummaryVi : adapter.scopeSummaryEn}
+                </p>
+                <div className="text-[10px] font-mono text-slate-500">
+                  {adapter.contractVersion} · liveSync: false
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = adapter.simulateSync('org', activeOrg.id);
+                    appendLog(`${adapter.displayName}: ${res.externalRefId}`);
+                    setNotice(res.message);
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] bg-white border border-blue-200 rounded-lg hover:bg-blue-50"
+                >
+                  {isVi ? 'Chạy thử hợp đồng Sandbox' : 'Test Sandbox Contract'}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

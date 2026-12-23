@@ -10,7 +10,6 @@ import {
   serverTimestamp,
   setDoc,
   startAfter,
-  writeBatch,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -60,6 +59,7 @@ export interface TradeRoomRecord {
   partialShipmentNote: string;
   activeQuoteVersion: string;
   disputeStatus: 'none' | 'opened_sandbox' | 'under_review' | 'resolved';
+  revisionNumber?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -83,6 +83,7 @@ export interface TradeRoomQuoteRevision {
   incoterm: Incoterm;
   leadDays: number;
   note?: string;
+  payloadFingerprint?: string;
   createdAt?: unknown;
 }
 
@@ -116,6 +117,57 @@ export function makeIdempotencyKey(prefix: string): string {
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
       : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
   return `${safeId(prefix)}_${Date.now()}_${rand}`.slice(0, 96);
+}
+
+/**
+ * Computes a deterministic canonical fingerprint for a quote revision payload so
+ * retries with the same idempotencyKey + payload replay safely, while retries
+ * with the same idempotencyKey + DIFFERENT payload are rejected explicitly.
+ */
+export function computeQuotePayloadFingerprint(input: {
+  version: string;
+  unitPriceUsd: number;
+  incoterm: Incoterm;
+  leadDays: number;
+  note: string;
+}): string {
+  const canonical = JSON.stringify({
+    v: input.version.trim().slice(0, 20),
+    p: Math.round(Number(input.unitPriceUsd) * 100),
+    i: input.incoterm,
+    d: Math.min(365, Math.max(1, Math.round(Number(input.leadDays) || 1))),
+    n: input.note.trim().slice(0, 240),
+  });
+  let h1 = 2166136261;
+  let h2 = 5381;
+  for (let i = 0; i < canonical.length; i++) {
+    const ch = canonical.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 = ((h2 << 5) + h2 + ch) >>> 0;
+  }
+  return `qfp_${h1.toString(16).padStart(8, '0')}_${h2.toString(16).padStart(8, '0')}`;
+}
+
+export class TradeRoomConflictError extends Error {
+  constructor(
+    public readonly code: 'CONCURRENCY_CONFLICT' | 'IDEMPOTENCY_PAYLOAD_CONFLICT' | 'ROOM_NOT_FOUND',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'TradeRoomConflictError';
+  }
+}
+
+/**
+ * Pure idempotency evaluator shared between Firestore transactions and unit tests.
+ */
+export function evaluateIdempotentWrite(
+  existingFingerprint: string | undefined,
+  incomingFingerprint: string,
+): 'create' | 'replay' | 'conflict' {
+  if (!existingFingerprint) return 'create';
+  return existingFingerprint === incomingFingerprint ? 'replay' : 'conflict';
 }
 
 export function deriveStageFromOrder(order: EscrowOrder | undefined): TradeRoomStage {
@@ -214,6 +266,7 @@ export async function ensureTradeRoom(
       partialShipmentNote: '',
       activeQuoteVersion: 'v1.0',
       disputeStatus: order.status === 'disputed' ? 'opened_sandbox' : 'none',
+      revisionNumber: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -231,7 +284,8 @@ export async function ensureTradeRoom(
 }
 
 /**
- * Atomic update of room metadata/stage + immutable audit log in a single writeBatch.
+ * Transactional update of room metadata/stage + revisionNumber optimistic concurrency check
+ * + immutable audit event in a single Firestore transaction.
  */
 export async function updateTradeRoomMeta(
   roomId: string,
@@ -243,25 +297,45 @@ export async function updateTradeRoomMeta(
   >,
   actorUid: string,
   auditSummary: string,
-  options?: { eventType?: string; idempotencyKey?: string },
-) {
+  options?: { eventType?: string; idempotencyKey?: string; expectedRevisionNumber?: number },
+): Promise<{ revisionNumber: number }> {
   const safeRoomId = safeId(roomId);
+  const roomRef = doc(db, 'trade_rooms', safeRoomId);
   const evId = options?.idempotencyKey
     ? safeId(options.idempotencyKey)
     : makeIdempotencyKey('ev_meta');
+  const auditRef = doc(db, 'trade_rooms', safeRoomId, 'audit_events', evId);
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'trade_rooms', safeRoomId), {
-    ...patch,
-    updatedAt: serverTimestamp(),
+  return await runTransaction(db, async (tx) => {
+    const roomSnap = await tx.get(roomRef);
+    if (!roomSnap.exists()) {
+      throw new TradeRoomConflictError('ROOM_NOT_FOUND', 'Trade room does not exist.');
+    }
+    const roomData = roomSnap.data() as TradeRoomRecord;
+    const currentRev = Number(roomData.revisionNumber ?? 0);
+    if (
+      options?.expectedRevisionNumber !== undefined &&
+      options.expectedRevisionNumber !== currentRev
+    ) {
+      throw new TradeRoomConflictError(
+        'CONCURRENCY_CONFLICT',
+        `Trade room changed concurrently (expected rev ${options.expectedRevisionNumber}, current rev ${currentRev}). Please refresh and retry.`,
+      );
+    }
+    const nextRev = currentRev + 1;
+    tx.update(roomRef, {
+      ...patch,
+      revisionNumber: nextRev,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(auditRef, {
+      actorUid: safeId(actorUid),
+      eventType: (options?.eventType || 'stage_or_meta_updated').slice(0, 60),
+      summary: auditSummary.trim().slice(0, 380),
+      createdAt: serverTimestamp(),
+    });
+    return { revisionNumber: nextRev };
   });
-  batch.set(doc(db, 'trade_rooms', safeRoomId, 'audit_events', evId), {
-    actorUid: safeId(actorUid),
-    eventType: (options?.eventType || 'stage_or_meta_updated').slice(0, 60),
-    summary: auditSummary.trim().slice(0, 380),
-    createdAt: serverTimestamp(),
-  });
-  await batch.commit();
 }
 
 /**
@@ -287,8 +361,10 @@ export async function postTradeRoomMessage(
 }
 
 /**
- * Atomically inserts a new immutable quote revision, updates activeQuoteVersion on the room,
- * and appends an audit event in one Firestore batch.
+ * Transactionally inserts an immutable quote revision with:
+ * 1) Genuine idempotency replay (same key + same payload returns original result with no duplicate).
+ * 2) Conflicting payload rejection (same key + different payload throws IDEMPOTENCY_PAYLOAD_CONFLICT).
+ * 3) Optimistic concurrency check on revisionNumber (throws CONCURRENCY_CONFLICT if stale).
  */
 export async function addTradeRoomQuoteRevision(
   roomId: string,
@@ -300,8 +376,9 @@ export async function addTradeRoomQuoteRevision(
     leadDays: number;
     note: string;
     idempotencyKey?: string;
+    expectedRevisionNumber?: number;
   },
-): Promise<string> {
+): Promise<{ quoteId: string; idempotentReplay: boolean; revisionNumber: number }> {
   const safeRoomId = safeId(roomId);
   const price = Number(input.unitPriceUsd);
   if (!Number.isFinite(price) || price <= 0 || price > 1_000_000) {
@@ -309,31 +386,78 @@ export async function addTradeRoomQuoteRevision(
   }
   const leadDays = Math.min(365, Math.max(1, Math.round(Number(input.leadDays) || 1)));
   const version = input.version.trim().slice(0, 20);
+  const note = input.note.trim().slice(0, 240);
   const quoteId = input.idempotencyKey ? safeId(input.idempotencyKey) : makeIdempotencyKey('q');
   const auditId = `ev_${quoteId}`.slice(0, 96);
-
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'trade_rooms', safeRoomId, 'quotes', quoteId), {
-    createdByUid: safeId(createdByUid),
+  const payloadFingerprint = computeQuotePayloadFingerprint({
     version,
     unitPriceUsd: price,
     incoterm: input.incoterm,
     leadDays,
-    note: input.note.trim().slice(0, 240),
-    createdAt: serverTimestamp(),
+    note,
   });
-  batch.update(doc(db, 'trade_rooms', safeRoomId), {
-    activeQuoteVersion: version,
-    updatedAt: serverTimestamp(),
+
+  const roomRef = doc(db, 'trade_rooms', safeRoomId);
+  const quoteRef = doc(db, 'trade_rooms', safeRoomId, 'quotes', quoteId);
+  const auditRef = doc(db, 'trade_rooms', safeRoomId, 'audit_events', auditId);
+
+  return await runTransaction(db, async (tx) => {
+    const [roomSnap, existingQuoteSnap] = await Promise.all([
+      tx.get(roomRef),
+      tx.get(quoteRef),
+    ]);
+    if (!roomSnap.exists()) {
+      throw new TradeRoomConflictError('ROOM_NOT_FOUND', 'Trade room does not exist.');
+    }
+    const roomData = roomSnap.data() as TradeRoomRecord;
+    const currentRev = Number(roomData.revisionNumber ?? 0);
+
+    if (existingQuoteSnap.exists()) {
+      const existingData = existingQuoteSnap.data() as TradeRoomQuoteRevision;
+      const decision = evaluateIdempotentWrite(existingData.payloadFingerprint, payloadFingerprint);
+      if (decision === 'replay') {
+        return { quoteId, idempotentReplay: true, revisionNumber: currentRev };
+      }
+      throw new TradeRoomConflictError(
+        'IDEMPOTENCY_PAYLOAD_CONFLICT',
+        'Idempotency key was already used with a different quote payload.',
+      );
+    }
+
+    if (
+      input.expectedRevisionNumber !== undefined &&
+      input.expectedRevisionNumber !== currentRev
+    ) {
+      throw new TradeRoomConflictError(
+        'CONCURRENCY_CONFLICT',
+        `Quote revision conflict (expected rev ${input.expectedRevisionNumber}, current rev ${currentRev}). Please refresh and resubmit.`,
+      );
+    }
+
+    const nextRev = currentRev + 1;
+    tx.set(quoteRef, {
+      createdByUid: safeId(createdByUid),
+      version,
+      unitPriceUsd: price,
+      incoterm: input.incoterm,
+      leadDays,
+      note,
+      payloadFingerprint,
+      createdAt: serverTimestamp(),
+    });
+    tx.update(roomRef, {
+      activeQuoteVersion: version,
+      revisionNumber: nextRev,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(auditRef, {
+      actorUid: safeId(createdByUid),
+      eventType: 'quote_revised',
+      summary: `Added quote ${version}: $${price.toFixed(2)} ${input.incoterm} (${leadDays}d) [rev ${nextRev}]`.slice(0, 380),
+      createdAt: serverTimestamp(),
+    });
+    return { quoteId, idempotentReplay: false, revisionNumber: nextRev };
   });
-  batch.set(doc(db, 'trade_rooms', safeRoomId, 'audit_events', auditId), {
-    actorUid: safeId(createdByUid),
-    eventType: 'quote_revised',
-    summary: `Added quote ${version}: $${price.toFixed(2)} ${input.incoterm} (${leadDays}d)`.slice(0, 380),
-    createdAt: serverTimestamp(),
-  });
-  await batch.commit();
-  return quoteId;
 }
 
 export async function appendTradeRoomAudit(

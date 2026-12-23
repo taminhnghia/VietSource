@@ -65,19 +65,28 @@ export function syncDynamicSeo(params: {
   document.title = title;
   document.documentElement.lang = params.lang;
 
-  const setMeta = (selector: string, content: string) => {
-    const el = document.querySelector(selector);
-    if (el) el.setAttribute('content', content);
+  const setMeta = (selector: string, content: string, attrName: 'name' | 'property', attrVal: string) => {
+    let el = document.querySelector(selector);
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute(attrName, attrVal);
+      document.head.appendChild(el);
+    }
+    el.setAttribute('content', content);
   };
 
-  setMeta('meta[name="description"]', description);
-  setMeta('meta[property="og:title"]', title);
-  setMeta('meta[property="og:description"]', description);
-  setMeta('meta[name="twitter:title"]', title);
-  setMeta('meta[name="twitter:description"]', description);
+  setMeta('meta[name="description"]', description, 'name', 'description');
+  setMeta('meta[property="og:title"]', title, 'property', 'og:title');
+  setMeta('meta[property="og:description"]', description, 'property', 'og:description');
+  setMeta('meta[name="twitter:title"]', title, 'name', 'twitter:title');
+  setMeta('meta[name="twitter:description"]', description, 'name', 'twitter:description');
+
+  // Ensure private enterprise/trade-room pages are never publicly indexed.
+  const isPrivatePage = params.page === 'workspace';
+  setMeta('meta[name="robots"]', isPrivatePage ? 'noindex, nofollow' : 'index, follow', 'name', 'robots');
 
   const canonicalUrl = `${SITE_ORIGIN}${window.location.pathname}${window.location.search}`;
   const canonical = document.querySelector('link[rel="canonical"]');
   if (canonical) canonical.setAttribute('href', canonicalUrl);
-  setMeta('meta[property="og:url"]', canonicalUrl);
+  setMeta('meta[property="og:url"]', canonicalUrl, 'property', 'og:url');
 }

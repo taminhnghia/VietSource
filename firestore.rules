@@ -2100,7 +2100,7 @@ service cloud.firestore {
           'id', 'orderId', 'orderCode', 'buyerUid', 'buyerName',
           'supplierId', 'supplierOwnerUid', 'supplierName', 'stage',
           'financialMode', 'splitOrderTag', 'partialShipmentNote',
-          'activeQuoteVersion', 'disputeStatus', 'createdAt', 'updatedAt'
+          'activeQuoteVersion', 'disputeStatus', 'revisionNumber', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.orderId)
@@ -2116,6 +2116,7 @@ service cloud.firestore {
         && data.partialShipmentNote is string && data.partialShipmentNote.size() <= 300
         && data.activeQuoteVersion is string && data.activeQuoteVersion.size() <= 20
         && data.disputeStatus in ['none', 'opened_sandbox', 'under_review', 'resolved']
+        && (!('revisionNumber' in data) || (data.revisionNumber is int && data.revisionNumber >= 0 && data.revisionNumber <= 1000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -2150,9 +2151,15 @@ service cloud.firestore {
         && (incoming().financialMode == existing().financialMode || isAdmin())
         && (
           isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'stage', 'splitOrderTag', 'partialShipmentNote', 'activeQuoteVersion', 'disputeStatus', 'updatedAt'
-          ])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'stage', 'splitOrderTag', 'partialShipmentNote', 'activeQuoteVersion', 'disputeStatus', 'revisionNumber', 'updatedAt'
+            ])
+            && (
+              !('revisionNumber' in existing())
+              || (('revisionNumber' in incoming()) && incoming().revisionNumber == existing().revisionNumber + 1)
+            )
+          )
         );
 
       allow delete: if isAdmin() && isValidId(roomId);
@@ -2188,6 +2195,7 @@ service cloud.firestore {
           && incoming().unitPriceUsd is number && incoming().unitPriceUsd > 0 && incoming().unitPriceUsd <= 1000000
           && incoming().leadDays is number && incoming().leadDays >= 1 && incoming().leadDays <= 365
           && isValidIncoterm(incoming().incoterm)
+          && (!('payloadFingerprint' in incoming()) || (incoming().payloadFingerprint is string && incoming().payloadFingerprint.size() >= 8 && incoming().payloadFingerprint.size() <= 128))
           && incoming().createdAt == request.time;
 
         allow update, delete: if false;
@@ -2300,13 +2308,17 @@ service cloud.firestore {
       ];
     }
 
+    function isOrgActiveMember(orgData) {
+      return isSignedIn() && (
+        orgData.ownerUid == request.auth.uid
+        || (('memberUids' in orgData) && orgData.memberUids is list && request.auth.uid in orgData.memberUids)
+        || isAdmin()
+      );
+    }
+
     match /organizations/{orgId} {
-      allow get: if isSignedIn() && isValidId(orgId) && (
-        resource.data.ownerUid == request.auth.uid || isAdmin()
-      );
-      allow list: if isSignedIn() && (
-        resource.data.ownerUid == request.auth.uid || isAdmin()
-      );
+      allow get: if isSignedIn() && isValidId(orgId) && isOrgActiveMember(resource.data);
+      allow list: if isSignedIn() && isOrgActiveMember(resource.data);
 
       allow create: if isVerifiedUser()
         && isValidId(orgId)
@@ -2316,7 +2328,8 @@ service cloud.firestore {
         ])
         && incoming().keys().hasOnly([
           'id', 'ownerUid', 'name', 'orgType', 'country', 'verificationStatus',
-          'departments', 'branches', 'createdAt', 'updatedAt'
+          'departments', 'branches', 'memberUids', 'approvalThresholdUsd', 'budgetTotalUsd',
+          'createdAt', 'updatedAt'
         ])
         && incoming().id == orgId
         && incoming().ownerUid == request.auth.uid
@@ -2326,6 +2339,9 @@ service cloud.firestore {
         && (incoming().verificationStatus == 'unverified_demo' || isAdmin())
         && incoming().departments is list && incoming().departments.size() <= 20
         && incoming().branches is list && incoming().branches.size() <= 20
+        && (!('memberUids' in incoming()) || (incoming().memberUids is list && incoming().memberUids.size() <= 50 && request.auth.uid in incoming().memberUids))
+        && (!('approvalThresholdUsd' in incoming()) || (incoming().approvalThresholdUsd is number && incoming().approvalThresholdUsd >= 0 && incoming().approvalThresholdUsd <= 50000000))
+        && (!('budgetTotalUsd' in incoming()) || (incoming().budgetTotalUsd is number && incoming().budgetTotalUsd >= 0 && incoming().budgetTotalUsd <= 100000000))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -2336,14 +2352,15 @@ service cloud.firestore {
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && (incoming().verificationStatus == existing().verificationStatus || isAdmin())
+        && (!('memberUids' in incoming()) || (incoming().memberUids is list && incoming().memberUids.size() <= 50 && existing().ownerUid in incoming().memberUids))
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(orgId);
 
       match /members/{memberId} {
         allow get, list: if isSignedIn() && isValidId(orgId) && (
-          get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
-          || isAdmin()
+          isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(orgId)).data)
+          || (isVerifiedUser() && resource.data.email == request.auth.token.email)
         );
 
         allow create: if isVerifiedUser()
@@ -2359,13 +2376,26 @@ service cloud.firestore {
 
         allow update: if isVerifiedUser()
           && isValidId(orgId) && isValidId(memberId)
+          && incoming().createdAt == existing().createdAt
           && (
-            get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
-            || isAdmin()
-          )
-          && isValidOrgRole(incoming().role)
-          && incoming().status in ['invited', 'active', 'revoked']
-          && incoming().createdAt == existing().createdAt;
+            (
+              (
+                get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+                || isAdmin()
+              )
+              && isValidOrgRole(incoming().role)
+              && incoming().status in ['invited', 'active', 'revoked']
+            )
+            || (
+              existing().status == 'invited'
+              && existing().email == request.auth.token.email
+              && incoming().email == existing().email
+              && incoming().role == existing().role
+              && incoming().status == 'active'
+              && incoming().memberUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberUid', 'acceptedAt'])
+            )
+          );
 
         allow delete: if isVerifiedUser()
           && isValidId(orgId) && isValidId(memberId)
@@ -2381,10 +2411,14 @@ service cloud.firestore {
     // =========================================================================
     match /procurement_requisitions/{reqId} {
       allow get: if isSignedIn() && isValidId(reqId) && (
-        resource.data.requesterUid == request.auth.uid || isAdmin()
+        resource.data.requesterUid == request.auth.uid
+        || isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(resource.data.orgId)).data)
+        || isAdmin()
       );
       allow list: if isSignedIn() && (
-        resource.data.requesterUid == request.auth.uid || isAdmin()
+        resource.data.requesterUid == request.auth.uid
+        || isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(resource.data.orgId)).data)
+        || isAdmin()
       );
 
       allow create: if isVerifiedUser()
@@ -2395,7 +2429,7 @@ service cloud.firestore {
         ])
         && incoming().keys().hasOnly([
           'id', 'orgId', 'requesterUid', 'title', 'department', 'budgetUsd',
-          'currency', 'status', 'linesCount', 'splitAwardEnabled', 'createdAt', 'updatedAt'
+          'currency', 'status', 'lifecycleStage', 'linesCount', 'splitAwardEnabled', 'createdAt', 'updatedAt'
         ])
         && incoming().id == reqId
         && isValidId(incoming().orgId)
@@ -2405,6 +2439,12 @@ service cloud.firestore {
         && incoming().linesCount is number && incoming().linesCount >= 1 && incoming().linesCount <= 50
         && incoming().splitAwardEnabled is bool
         && incoming().status in ['draft', 'pending_approval']
+        && (!('lifecycleStage' in incoming()) || incoming().lifecycleStage in [
+          'requisition', 'budget_validation', 'approval', 'rfq', 'shortlisting',
+          'quote_comparison', 'negotiation', 'sample_approval', 'award',
+          'purchase_order', 'contract', 'production', 'inspection', 'delivery',
+          'acceptance', 'evaluation', 'repeat_order'
+        ])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -2412,6 +2452,7 @@ service cloud.firestore {
         && isValidId(reqId)
         && incoming().id == existing().id
         && incoming().requesterUid == existing().requesterUid
+        && incoming().orgId == existing().orgId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -2419,6 +2460,11 @@ service cloud.firestore {
           || (
             existing().requesterUid == request.auth.uid
             && incoming().status in ['draft', 'pending_approval', 'cancelled']
+          )
+          || (
+            isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(existing().orgId)).data)
+            && incoming().status in ['draft', 'pending_approval', 'approved', 'rejected', 'cancelled']
+            && get(/databases/$(database)/documents/organizations/$(existing().orgId)).data.ownerUid == request.auth.uid
           )
         );
 

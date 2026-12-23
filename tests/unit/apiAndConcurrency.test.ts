@@ -24,11 +24,11 @@ describe('API Health, Version & Safety Gate Tests', () => {
     expect((ALLOWED_AI_MODELS as readonly string[]).includes(payload.aiModelConfigured)).toBe(true);
   });
 
-  it('returns honest version payload at v4.8.0 / v4.9.0-rc.2', () => {
+  it('returns honest version payload at v4.8.0 / v5.7.0-rc.1', () => {
     const v = buildVersionPayload();
     expect(v.version).toBe('v4.8.0');
     expect(v.semver).toBe('4.8.0');
-    expect(v.releaseCandidate).toBe('v4.9.0-rc.2');
+    expect(v.releaseCandidate).toBe('v5.7.0-rc.1');
   });
 
   it('rejects too-short and oversized sourcing prompts with HTTP 400', async () => {

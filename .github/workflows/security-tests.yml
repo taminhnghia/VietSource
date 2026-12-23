@@ -54,3 +54,32 @@ jobs:
         run: test -f firebase.json && cat firebase.json
       - name: Run Executable Firestore Security Rules Tests (Isolated Demo Project)
         run: firebase emulators:exec --project demo-vietsource-test --only firestore "bunx tsx firestore.rules.test.ts --execute"
+
+  playwright-e2e:
+    name: Playwright E2E Smoke & Viewport Verification
+    runs-on: ubuntu-latest
+    needs: typecheck-and-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium browser
+        run: bunx playwright install --with-deps chromium
+      - name: Run Playwright E2E tests
+        env:
+          AI_ENABLED: 'false'
+          PORT: '3000'
+        run: bun run test:e2e
+      - name: Upload Playwright screenshots & traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

@@ -743,31 +743,31 @@
       "description": "Publicly inspectable factory compliance certifications with expiry alerts and 1-click legal dossier export."
     },
     "/trade_rooms/{roomId}": {
-      "description": "Persistent 12-stage Smart Trade Room strictly isolated to buyerUid, supplierOwnerUid, or admin."
+      "description": "Persistent 12-stage Smart Trade Room strictly isolated to buyerUid, supplierOwnerUid, or admin with optional monotonic revisionNumber optimistic concurrency."
     },
     "/trade_rooms/{roomId}/messages/{msgId}": {
       "description": "Immutable negotiation messages scoped to trade room participants."
     },
     "/trade_rooms/{roomId}/quotes/{quoteId}": {
-      "description": "Immutable quotation version revisions scoped to trade room participants."
+      "description": "Immutable quotation version revisions scoped to trade room participants with optional payloadFingerprint for idempotency verification."
     },
     "/trade_rooms/{roomId}/audit_events/{eventId}": {
       "description": "Immutable audit event trail scoped to trade room participants."
     },
     "/service_listings/{serviceId}": {
-      "description": "Public trade services marketplace listings (16 export service categories) with owner/admin mutation guards."
+      "description": "Public trade services marketplace listings (19 export service categories) with owner/admin mutation guards."
     },
     "/sourcing_requests/{requestId}": {
       "description": "Private Supplier Onboarding, Buyer Profile, and Global Buying Office requests isolated to ownerUid or admin."
     },
     "/organizations/{orgId}": {
-      "description": "Enterprise organizations across 11 trade types with departments, branches, and owner/admin isolation."
+      "description": "Enterprise organizations across 11 trade types with memberUids, approvalThresholdUsd, budgetTotalUsd, and active-member/owner/admin read isolation."
     },
     "/organizations/{orgId}/members/{memberId}": {
-      "description": "Organization members across 10 enterprise roles gated on parent organization ownership."
+      "description": "Organization members across 10 enterprise roles gated on parent organization ownership, supporting verified-email invite self-acceptance (invited -> active)."
     },
     "/procurement_requisitions/{reqId}": {
-      "description": "Global Procurement Center requisitions, budgets, approval states, and split-award flags isolated to requester or admin."
+      "description": "Global Procurement Center requisitions with 17-stage lifecycleStage allowlist, budgets, approval states, split-award flags, and active org member/requester/admin read access."
     },
     "/service_orders/{serviceOrderId}": {
       "description": "9-stage Trade Services execution orders isolated to buyerUid, providerOwnerUid, or admin (financialMode sandbox_disabled)."

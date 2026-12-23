@@ -78,6 +78,10 @@ async function createServer() {
               'transport.connect(createHMRHandler(handleMessage));',
               '/* HMR WebSocket disabled in middleware mode */'
             )
+            .replace(
+              'else throw new SendBeforeConnectError("send was called before connect");',
+              'else return;'
+            )
             .replace('ws.send(JSON.stringify(data));', 'ws?.send(JSON.stringify(data));'),
           map: null,
         };
