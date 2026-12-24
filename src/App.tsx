@@ -42,7 +42,7 @@ import { QuickViewModal } from './components/QuickViewModal';
 import { ProformaInvoiceModal } from './components/ProformaInvoiceModal';
 import { TradeUtilitiesDrawer } from './components/TradeUtilitiesDrawer';
 import type { WikiActionTarget } from './components/WikiGuideView';
-import { APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
+import { APP_RELEASE_CANDIDATE, APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
 import { APP_ENV_INFO, getEnvironmentBadgeLabel } from './lib/env';
 import { parseInitialRoute, syncRouteToUrl } from './lib/urlRouter';
 import { useSourcingBoard } from './hooks/useSourcingBoard';
@@ -84,8 +84,11 @@ const CURRENCY_LIST: CurrencyCode[] = ['VND', 'USD', 'CNY', 'JPY', 'KRW', 'EUR']
 export default function App() {
   const { user, authReady, isAdmin } = useAuth();
   const [activePage, setActivePage] = useState<ActivePage>(() => parseInitialRoute().page || 'b2b');
-  const [lang, setLang] = useState<LangCode>('vi');
-  const [currency, setCurrency] = useState<CurrencyCode>('VND');
+  const [lang, setLang] = useState<LangCode>(() => parseInitialRoute().lang || 'vi');
+  const [currency, setCurrency] = useState<CurrencyCode>(() => {
+    const initialLang = parseInitialRoute().lang || 'vi';
+    return LANG_DEFAULT_CURRENCY[initialLang];
+  });
 
   const isVi = lang === 'vi';
 
@@ -226,6 +229,7 @@ export default function App() {
   useEffect(() => {
     syncRouteToUrl({
       page: activePage,
+      lang,
       category: selectedCategory,
       supplierId: selectedSupplierId,
       productId: selectedProduct?.id || null,
@@ -415,7 +419,13 @@ export default function App() {
   const totalBagCount = retailCart.reduce((s, i) => s + i.quantity, 0);
 
   return (
-    <div className="min-h-screen flex flex-col text-[#0F294A]">
+    <div
+      className="min-h-screen flex flex-col text-[#0F294A]"
+      data-app-ready="true"
+      data-active-page={activePage}
+      data-active-lang={lang}
+      data-auth-ready={String(authReady)}
+    >
       <Header activePage={activePage} onNavigate={setActivePage} lang={lang} t={t} />
 
       {/* Compact Utility & Global Search Bar */}
@@ -811,7 +821,7 @@ export default function App() {
                   Viet<span className="text-[#1D4ED8]">Source</span> Global
                 </span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold font-mono-num text-[#0F294A]">
-                  {isVi ? `Phiên bản ${APP_VERSION}` : `Version ${APP_VERSION}`}
+                  {isVi ? `Phiên bản ${APP_VERSION} · ${APP_RELEASE_CANDIDATE}` : `${APP_VERSION} · ${APP_RELEASE_CANDIDATE}`}
                 </span>
                 {APP_ENV_INFO.flags.showDemoWatermark && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">

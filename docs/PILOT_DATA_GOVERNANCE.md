@@ -1,18 +1,25 @@
-# Pilot Data Governance & Metric Honesty (`v4.8.0` / `v5.9.0-rc.1`)
+# Pilot Data Governance — VietSource Global (`v4.8.0` / `v5.9.0-rc.1`)
 
-## Principles
-1. **Never fabricate zeros**: When a metric cannot be retrieved (offline, unauthorized, or missing aggregate query), `actual` is `null`, `availability` is `'unavailable'`, and the UI renders **`Unavailable`** — never `0 / target`.
-2. **Never label demo or estimated data as live**: `isLiveSource` is `true` **only** when backed by `'firestore_live'`, `'firestore_aggregate'`, or `'pilot_cohort'`.
-3. **Explicit source & freshness metadata**: Every pilot metric card displays its source tag (`Firestore Live`, `Firestore Aggregate`, `Pilot Cohort`, `Sandbox Persisted`, `Demo Seed`, `Estimated`, or `Unavailable`) plus the UTC `lastUpdatedIso` timestamp.
-4. **Pilot cohort isolation**: `MarketPilotCenter.tsx` includes an explicit toggle between **All Records** and **Pilot Cohort Only** (`id.startsWith('pilot_')` or `ROAR_COFFEE_PILOT_TEMPLATE.supplierId`).
+## 1. Explicit Persisted Cohort Registry (`/pilot_cohorts/{cohortEntryId}`)
+Prefix-based pilot membership (`id.startsWith('pilot_')`) has been **completely removed**. Real pilot membership requires an explicit admin-managed Firestore document containing:
+- `id`, `pilotCohortId`, `organizationId`
+- `participantType`: `supplier | manufacturer | buyer | service_provider | sourcing_partner`
+- `invitationStatus`: `invited | accepted | declined | expired`
+- `approvalStatus`: `pending | approved | rejected | suspended`
+- `joinedAt` (server timestamp), `active` (`boolean`)
+- `dataProvenance`: `real_verified | real_pending | pilot_cohort | sandbox | demo`
+- `verificationStatus`: `unverified | pending_verification | verified | rejected`
+- `authorizedAdminUid`
+- **Rule invariant**: `dataProvenance == 'real_verified'` is strictly rejected unless `verificationStatus == 'verified'`. Deletes are blocked (`allow delete: if false`).
 
-## Confirmed Fixes vs Baseline (`005a4d85269e993988bc3211f7120eac208989be`)
-- Removed hardcoded `serviceProvidersCount: 0` → replaced with live `getCountFromServer(collection(db, 'service_listings'))` (falls back to `Unavailable` on failure).
-- Removed hardcoded `sourcingPartnersCount: 0` → replaced with admin-gated `getCountFromServer(collection(db, 'partners'))` (shows `Unavailable` for non-admin callers).
-- Replaced hardcoded `isLiveSource: true` → explicit source taxonomy (`PilotMetricSource`).
-- Replaced React-only pilot feedback state → Firestore persistence at **`/pilot_feedback/{feedbackId}`** (31st secured collection) with strict lifecycle (`submitted → reviewed → assigned → in_progress → resolved → closed`), reporter/admin tenant isolation, HTTPS-only attachment URLs, bounded `auditHistory`, and `allow delete: if false`.
-- Hardened CSV rollback via `canSafelyRollbackBatch()` to reject double rollback or silent overwrite of subsequently edited SKUs.
+## 2. Distinct KPI Aggregation Rules (`src/services/pilotFeedbackService.ts`)
+- **Service Providers**: Counts **distinct provider organizations** (`ownerUid`, fallback normalized `providerName`) from bounded `service_listings` query (capped at 200 rows; cap noted transparently).
+- **Sourcing Partners**: Counts **distinct approved sourcing partners** (`approvalStatus == 'approved'`). Admin-only; returns `Unavailable` (never `0`) for non-admin sessions.
+- **RFQs**: Live Firestore `getCountFromServer` for signed-in users; `Unavailable` on failure or unauthenticated sessions.
+- **Unavailable ≠ 0**: Every metric carries explicit `source`, `availability`, `actual: number | null`, and UTC `lastUpdatedIso`.
 
-## ROAR Coffee Pilot Rules
-- Status remains `pending_verification` and provenance remains `sandbox`.
-- Explicitly blocks unverified assumptions of farm ownership, factory/roastery ownership, export certificates, EUDR dossiers, or regulatory approvals until Admin reviews original authorized documents.
+## 3. ROAR Coffee Pilot Honesty
+The optional ROAR Coffee pilot template blocks unverified assumptions (no assumed farm ownership, roasting factory ownership, or export/EUDR certifications). Real verified claims require Admin-approved source documents.
+
+## 4. Persisted Pilot Feedback (`/pilot_feedback/{feedbackId}`)
+Reporter/admin-isolated records supporting `submitted → reviewed → assigned → in_progress → resolved → closed`, HTTPS-only `attachmentUrl`, immutable creator/org fields, bounded `auditHistory` (1–20), and blocked deletes.

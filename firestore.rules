@@ -2759,5 +2759,65 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // =========================================================================
+    // 32. /pilot_cohorts/{cohortEntryId} — Explicit Pilot Cohort Registry (V5.9)
+    // =========================================================================
+    function isValidPilotCohort(data) {
+      return data.keys().hasAll([
+          'id', 'pilotCohortId', 'organizationId', 'participantType',
+          'invitationStatus', 'approvalStatus', 'active', 'dataProvenance',
+          'verificationStatus', 'authorizedAdminUid', 'joinedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'pilotCohortId', 'organizationId', 'participantType',
+          'invitationStatus', 'approvalStatus', 'active', 'dataProvenance',
+          'verificationStatus', 'authorizedAdminUid', 'joinedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.pilotCohortId)
+        && isValidId(data.organizationId)
+        && data.participantType in ['supplier', 'manufacturer', 'buyer', 'service_provider', 'sourcing_partner']
+        && data.invitationStatus in ['invited', 'accepted', 'declined', 'expired']
+        && data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended']
+        && data.active is bool
+        && data.dataProvenance in ['real_verified', 'real_pending', 'pilot_cohort', 'sandbox', 'demo']
+        && data.verificationStatus in ['unverified', 'pending_verification', 'verified', 'rejected']
+        && (data.dataProvenance != 'real_verified' || data.verificationStatus == 'verified')
+        && isValidId(data.authorizedAdminUid)
+        && data.joinedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /pilot_cohorts/{cohortEntryId} {
+      allow get: if isSignedIn() && isValidId(cohortEntryId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(cohortEntryId)
+        && isValidPilotCohort(incoming())
+        && isAdmin()
+        && incoming().id == cohortEntryId
+        && incoming().authorizedAdminUid == request.auth.uid
+        && incoming().joinedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(cohortEntryId)
+        && isValidPilotCohort(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().pilotCohortId == existing().pilotCohortId
+        && incoming().organizationId == existing().organizationId
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'participantType', 'invitationStatus', 'approvalStatus', 'active',
+          'dataProvenance', 'verificationStatus', 'authorizedAdminUid', 'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }
+

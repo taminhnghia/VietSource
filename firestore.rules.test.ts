@@ -87,6 +87,10 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 44, suite: 'v5_enterprise', name: 'Non-Owner Cannot Read Private Pilot Feedback', collectionPath: '/pilot_feedback/fb_private_a', operation: 'get', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'reporterUid == auth.uid || isAdmin()' },
   { id: 45, suite: 'v5_enterprise', name: 'Non-Admin Cannot Self-Resolve Pilot Feedback on Create', collectionPath: '/pilot_feedback/fb_spoof', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'status == submitted required on create' },
   { id: 46, suite: 'v5_enterprise', name: 'Non-Admin Cannot Delete Pilot Feedback Audit Record', collectionPath: '/pilot_feedback/fb_private_a', operation: 'delete', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'allow delete: if false' },
+  { id: 47, suite: 'v5_enterprise', name: 'Non-Admin Cannot Read Global Pilot Cohort Registry', collectionPath: '/pilot_cohorts/coh_roar', operation: 'get', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'pilot_cohorts get requires isAdmin()' },
+  { id: 48, suite: 'v5_enterprise', name: 'Non-Admin Cannot Self-Enroll in Pilot Cohort', collectionPath: '/pilot_cohorts/coh_spoof', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'pilot_cohorts create requires isAdmin()' },
+  { id: 49, suite: 'v5_enterprise', name: 'Admin Cannot Mark Unverified Cohort Record as real_verified', collectionPath: '/pilot_cohorts/coh_bad_prov', operation: 'create', actor: 'admin', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'dataProvenance != real_verified || verificationStatus == verified' },
+  { id: 50, suite: 'positive', name: 'Admin Creates Valid Explicit Pilot Cohort Record', collectionPath: '/pilot_cohorts/coh_valid_01', operation: 'create', actor: 'admin', expectedResult: 'ALLOWED', enforcedByRule: 'isAdmin() + strict schema + authorizedAdminUid == auth.uid' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -492,6 +496,32 @@ async function runEmulatorSuite() {
       })));
     await check(46, 'DENY: Non-Admin Cannot Delete Pilot Feedback Audit Record', () =>
       assertFails(deleteDoc(doc(buyerDb, 'pilot_feedback', 'fb_private_a'))));
+    await check(47, 'DENY: Non-Admin Cannot Read Global Pilot Cohort Registry', () =>
+      assertFails(getDoc(doc(supplierDb, 'pilot_cohorts', 'coh_roar'))));
+    await check(48, 'DENY: Non-Admin Cannot Self-Enroll in Pilot Cohort', () =>
+      assertFails(setDoc(doc(buyerDb, 'pilot_cohorts', 'coh_spoof'), {
+        id: 'coh_spoof', pilotCohortId: 'v59_pilot', organizationId: 'org_team',
+        participantType: 'buyer', invitationStatus: 'accepted', approvalStatus: 'approved',
+        active: true, dataProvenance: 'pilot_cohort', verificationStatus: 'pending_verification',
+        authorizedAdminUid: 'buyerA', joinedAt: serverTimestamp(),
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+    await check(49, 'DENY: Admin Cannot Mark Unverified Cohort Record as real_verified', () =>
+      assertFails(setDoc(doc(adminDb, 'pilot_cohorts', 'coh_bad_prov'), {
+        id: 'coh_bad_prov', pilotCohortId: 'v59_pilot', organizationId: 'sup_b',
+        participantType: 'supplier', invitationStatus: 'accepted', approvalStatus: 'approved',
+        active: true, dataProvenance: 'real_verified', verificationStatus: 'pending_verification',
+        authorizedAdminUid: 'adminUid', joinedAt: serverTimestamp(),
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+    await check(50, 'ALLOW: Admin Creates Valid Explicit Pilot Cohort Record', () =>
+      assertSucceeds(setDoc(doc(adminDb, 'pilot_cohorts', 'coh_valid_01'), {
+        id: 'coh_valid_01', pilotCohortId: 'v59_pilot', organizationId: 'sup_b',
+        participantType: 'supplier', invitationStatus: 'accepted', approvalStatus: 'approved',
+        active: true, dataProvenance: 'pilot_cohort', verificationStatus: 'pending_verification',
+        authorizedAdminUid: 'adminUid', joinedAt: serverTimestamp(),
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);
     for (const f of failed) {

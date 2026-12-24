@@ -1,18 +1,18 @@
-# Release Acceptance Checklist — Target: V5.9 Pilot Ready
+# Release Acceptance Checklist — V5.9 (`v4.8.0` / `v5.9.0-rc.1`)
 
-Current Designation: **`v4.8.0` / `v5.9.0-rc.1`** (Retains Release Candidate status until ALL 12 mandatory gates are verified PASS).
+**Current Designation**: **`v5.9.0-rc.1` (Release Candidate)** — will NOT promote to `V5.9 Pilot Ready` until every mandatory gate below shows PASS.
 
-| # | Gate | Status | Evidence / Notes |
-|---|---|---|---|
-| 1 | TypeScript PASS | **PASS** | `tsc --noEmit` (`lint_applet`) — 0 errors |
-| 2 | Unit Tests PASS | **PASS** | `bun run test:unit` — **41/41 PASS, 196 assertions** (5 files) |
-| 3 | Firestore Rules Lint & Deploy | **PASS** | `eslint firestore.rules` exit 0 + `fax.DeployRules` succeeded (31 collections) |
-| 4 | Static Asset Verification | **PASS** | `bun run verify:assets` — **35/35** assets verified in source + `dist/` |
-| 5 | Local API & SEO Smoke Checks | **PASS** | `/api/health` 200, `/api/version` 200, `/api/ai/sourcing` 503, `/api/nonexistent` 404 JSON, `/favicon.ico` 200, `/robots.txt` 200, `/sitemap.xml` 200 |
-| 6 | Commercial Safety Locks | **PASS** | Real payments, escrow, factoring, credit, payouts, paid AI (`AI_ENABLED=false`), and live ecosystem syncs disabled |
-| 7 | Persisted Pilot Metrics & Feedback | **PASS (LOCAL)** | `getCountFromServer` + `Unavailable` honesty + `/pilot_feedback` deployed live |
-| 8 | Firestore Emulator CI (46 scenarios) | **PENDING CI** | `JAVA_MISSING` locally; execute in GitHub Actions |
-| 9 | Playwright Desktop E2E PASS | **PENDING CI** | `BROWSER_MISSING` locally; execute in GitHub Actions |
-| 10 | Playwright Mobile E2E PASS | **PENDING CI** | `BROWSER_MISSING` locally; execute in GitHub Actions |
-| 11 | Zero Unexpected Asset 404s (Live Browser) | **PENDING CI** | Local `/favicon.ico` + Google favicon removal + `verify:assets` passed; confirm in live Chromium |
-| 12 | Live Vercel Deployment Probe | **PENDING DEPLOY** | Verify `https://vietsource.vercel.app/` after GitHub sync + Vercel deploy |
+| # | Mandatory Gate | Status | Evidence / Blocker |
+| :--- | :--- | :--- | :--- |
+| 1 | TypeScript (`tsc --noEmit`) | **PASS** | 0 errors (2026-12-24) |
+| 2 | Firestore Rules Lint (`eslint firestore.rules`) | **PASS** | 0 errors across 32 collections |
+| 3 | Unit Tests (`bun run test:unit`) | **PASS** | 46/46 pass (206 assertions, 6 files) |
+| 4 | Production Build (`vite build`) | **PASS** | Built cleanly + PWA manifest/SW |
+| 5 | Static & Built Asset Check (`verify:assets`) | **PASS** | 35/35 referenced assets verified |
+| 6 | Live Firestore Rules Deploy (`fax.DeployRules`) | **PASS** | Deployed 32 collections to `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692` |
+| 7 | Commercial Safety Locks | **PASS** | Real payments, escrow, factoring, credit, payouts, paid AI (`AI_ENABLED=false`), and live ERP syncs locked disabled |
+| 8 | Firestore Emulator (50 scenarios) | **PENDING CI** | No Java in container; prior CI `51565524374` passed 46/46; 4 new `/pilot_cohorts` scenarios added |
+| 9 | Auth+Firestore Business Acceptance (15 checks) | **PENDING CI** | Script ready (`bun run test:acceptance`), wired into `.github/workflows/security-tests.yml` |
+| 10 | Playwright Desktop & Mobile (10 breakpoints, VI/EN) | **PENDING CI** | Fixed 768px overflow & `networkidle` timeout; no Chromium in container |
+| 11 | Pilot Data Integrity & Explicit Cohort Registry | **PASS (Code/Rules)** | `/pilot_cohorts` replaces `pilot_` prefix checks; distinct provider/partner counting implemented |
+| 12 | Live Vercel Acceptance (`https://vietsource.vercel.app/`) | **FAIL (Redeploy Needed)** | Root HTML/assets/SEO 200 OK; `/api/*` returned HTTP 500 pre-push due to extensionless ESM imports — **fixed locally, re-probe after GitHub push + Vercel deploy** |

@@ -786,6 +786,10 @@
     },
     "/pilot_feedback/{feedbackId}": {
       "description": "Persisted pilot feedback & issue triage records with reporter/admin isolation, HTTPS-only attachment URLs, lifecycle status transitions, operator assignment, resolution notes, and bounded auditHistory (delete blocked)."
+    },
+    "/pilot_cohorts/{cohortEntryId}": {
+      "description": "Explicit persisted pilot cohort membership registry with pilotCohortId, organizationId, participantType, invitationStatus, approvalStatus, active flag, dataProvenance, verificationStatus, and authorizedAdminUid (admin-managed, delete blocked, replaces ID prefix conventions)."
     }
   }
 }
+

@@ -314,3 +314,147 @@ export function validatePilotFeedback(input: {
     },
   };
 }
+
+// =========================================================================
+// Explicit Persisted Pilot Cohort Governance (V5.9 — Replaces Prefix Checks)
+// =========================================================================
+export type PilotParticipantType =
+  | 'supplier'
+  | 'manufacturer'
+  | 'buyer'
+  | 'service_provider'
+  | 'sourcing_partner';
+
+export type PilotInvitationStatus = 'invited' | 'accepted' | 'declined' | 'expired';
+export type PilotApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type PilotCohortProvenance =
+  | 'real_verified'
+  | 'real_pending'
+  | 'pilot_cohort'
+  | 'sandbox'
+  | 'demo';
+export type PilotVerificationStatus =
+  | 'unverified'
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected';
+
+export interface PilotCohortRecord {
+  id: string;
+  pilotCohortId: string;
+  organizationId: string;
+  participantType: PilotParticipantType;
+  invitationStatus: PilotInvitationStatus;
+  approvalStatus: PilotApprovalStatus;
+  joinedAtIso: string;
+  active: boolean;
+  dataProvenance: PilotCohortProvenance;
+  verificationStatus: PilotVerificationStatus;
+  authorizedAdminUid: string;
+  persisted?: boolean;
+}
+
+/**
+ * Filters supplier records strictly by explicit persisted cohort membership records
+ * (active + approved + accepted). NEVER relies on ID prefix conventions like `pilot_`.
+ */
+export function filterSuppliersByCohortRecords<T extends { id: string }>(
+  suppliers: T[],
+  cohortRecords: PilotCohortRecord[],
+): T[] {
+  const allowedOrgIds = new Set(
+    cohortRecords
+      .filter(
+        (r) =>
+          r.active &&
+          r.approvalStatus === 'approved' &&
+          r.invitationStatus === 'accepted' &&
+          (r.participantType === 'supplier' || r.participantType === 'manufacturer'),
+      )
+      .map((r) => r.organizationId),
+  );
+  if (allowedOrgIds.size === 0) return [];
+  return suppliers.filter((s) => allowedOrgIds.has(s.id));
+}
+
+/**
+ * Counts DISTINCT service-provider organizations rather than individual service listings.
+ */
+export function countDistinctServiceProviderOrgs(
+  listings: { ownerUid?: string; providerName?: string }[],
+): number {
+  const keys = new Set<string>();
+  for (const row of listings) {
+    const owner = (row.ownerUid || '').trim();
+    if (owner) {
+      keys.add(`uid:${owner}`);
+    } else if (row.providerName && row.providerName.trim()) {
+      keys.add(`name:${row.providerName.trim().toLowerCase()}`);
+    }
+  }
+  return keys.size;
+}
+
+/**
+ * Counts DISTINCT approved sourcing partner records (excludes pending/rejected/suspended).
+ */
+export function countDistinctApprovedPartners(
+  partners: { id?: string; ownerUid?: string; approvalStatus?: string }[],
+): number {
+  const approvedIds = new Set<string>();
+  for (const p of partners) {
+    if (p.approvalStatus !== 'approved') continue;
+    const key = (p.ownerUid || p.id || '').trim();
+    if (key) approvedIds.add(key);
+  }
+  return approvedIds.size;
+}
+
+export function validatePilotCohortRecord(input: {
+  pilotCohortId: string;
+  organizationId: string;
+  participantType: PilotParticipantType;
+  invitationStatus: PilotInvitationStatus;
+  approvalStatus: PilotApprovalStatus;
+  dataProvenance: PilotCohortProvenance;
+  verificationStatus: PilotVerificationStatus;
+  authorizedAdminUid: string;
+  active?: boolean;
+}): { ok: boolean; error?: string; record?: PilotCohortRecord } {
+  const idClean = (v: string) => v.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const pilotCohortId = idClean(input.pilotCohortId);
+  const organizationId = idClean(input.organizationId);
+  const authorizedAdminUid = idClean(input.authorizedAdminUid);
+
+  if (!pilotCohortId || !organizationId || !authorizedAdminUid) {
+    return {
+      ok: false,
+      error: 'Cohort ID, organization ID, and authorized administrator UID are required.',
+    };
+  }
+  if (input.dataProvenance === 'real_verified' && input.verificationStatus !== 'verified') {
+    return {
+      ok: false,
+      error: 'dataProvenance "real_verified" requires verificationStatus "verified".',
+    };
+  }
+
+  return {
+    ok: true,
+    record: {
+      id: `${pilotCohortId}_${organizationId}`.slice(0, 128),
+      pilotCohortId,
+      organizationId,
+      participantType: input.participantType,
+      invitationStatus: input.invitationStatus,
+      approvalStatus: input.approvalStatus,
+      joinedAtIso: new Date().toISOString(),
+      active: input.active ?? true,
+      dataProvenance: input.dataProvenance,
+      verificationStatus: input.verificationStatus,
+      authorizedAdminUid,
+      persisted: false,
+    },
+  };
+}
+

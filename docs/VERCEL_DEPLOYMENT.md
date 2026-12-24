@@ -1,25 +1,38 @@
-# Vercel Deployment Architecture (`v4.8.0` / `v4.9.0-rc.2`)
+# Vercel Deployment Acceptance (`https://vietsource.vercel.app/`)
 
-## Dual Runtime Compatibility
-Shared handler module: `server/aiSourcingHandler.ts`.
-1. **Local / AI Studio Express (`server.ts`)**: Port `3000`, Vite dev middleware, explicit JSON `404` for unknown `/api/*` routes.
-2. **Vercel Serverless Functions**:
-   - `api/health.ts` → `GET /api/health`
-   - `api/version.ts` → `GET /api/version`
-   - `api/ai/sourcing.ts` → `POST /api/ai/sourcing`
+## Live Probe Results (2026-12-24, Pre-Push Baseline)
+| Path | HTTP Status | Content-Type | Notes |
+| :--- | :--- | :--- | :--- |
+| `/` | `200` | `text/html; charset=utf-8` | OK |
+| `/?page=b2b`, `suppliers`, `rfq`, `retail`, `wiki`, `workspace` | `200` | `text/html; charset=utf-8` | OK (SPA routing works) |
+| `/favicon.ico` | `200` | `image/vnd.microsoft.icon` | OK |
+| `/manifest.webmanifest` | `200` | `application/manifest+json` | OK |
+| `/sw.js` | `200` | `application/javascript` | OK (`no-cache` header set) |
+| `/robots.txt` | `200` | `text/plain` | OK |
+| `/sitemap.xml` | `200` | `application/xml` | OK |
+| `/api/health` | **`500`** | `text/plain` | `FUNCTION_INVOCATION_FAILED` (fixed locally — redeploy needed) |
+| `/api/version` | **`500`** | `text/plain` | `FUNCTION_INVOCATION_FAILED` (fixed locally — redeploy needed) |
+| `POST /api/ai/sourcing` | **`500`** | `text/plain` | `FUNCTION_INVOCATION_FAILED` (fixed locally — redeploy needed) |
+| `/api/nonexistent-endpoint` | `404` | `text/plain` | Expected 404 |
 
-## Verified Local Express Smoke Responses (2026-12-23)
-- `GET /api/health` → **HTTP 200** JSON (`status: "ok"`, `aiEnabledFlag: false`, `paymentsMode: "sandbox_disabled"`).
-- `GET /api/version` → **HTTP 200** JSON (`version: "v4.8.0"`, `releaseCandidate: "v4.9.0-rc.2"`).
-- `POST /api/ai/sourcing` → **HTTP 503** JSON (`error: "AI_DISABLED_DEMO"`, `fallbackRecommended: true`).
-- `GET /api/nonexistent` → **HTTP 404** JSON (`error: "API_NOT_FOUND"` — never HTML SPA fallback).
+## Root Cause of Vercel `/api/*` 500 Errors & Fix Applied
+- **Root cause**: `package.json` specifies `"type": "module"`. On Node 22 ESM serverless runtime, extensionless imports (`import ... from '../server/aiSourcingHandler'`) throw `ERR_MODULE_NOT_FOUND` at cold start (reproduced locally in Node `v22.24.0`).
+- **Fix applied**:
+  - `api/health.ts` & `api/version.ts`: converted to standalone zero-dependency Node ESM handlers using standard `IncomingMessage`/`ServerResponse`.
+  - `api/ai/sourcing.ts`: added fast `AI_DISABLED_DEMO` short-circuit (returns HTTP 503 JSON without loading `@google/genai`), explicit `.js` dynamic import when enabled, and safe JSON error boundary.
+  - `vercel.json`: removed redundant `/api/(.*)` self-rewrite rule.
+- **Verified locally**: Direct handler invocations return `/api/health` `200`, `/api/version` `200`, and `/api/ai/sourcing` `503`.
 
-## SPA Rewrite & Function Limits (`vercel.json`)
-- `/api/(.*)` routes exclusively to serverless handlers with `Cache-Control: no-store, no-cache, must-revalidate, private`.
-- Serverless timeout: `25s` (upstream AI aborted at `18s`).
-- Non-API, non-asset routes fall back to `/index.html` for deep links.
+## Environment Variables (Names Only — No Secrets)
+- Required for Demo/Pilot: **None** (paid AI and live payments stay disabled by default).
+- Optional Server Flags: `AI_ENABLED` (`false`), `AI_MODEL` (`gemini-helium`), `AI_ALLOW_ANON` (`false`), `AI_REQUIRE_EMAIL_VERIFIED` (`false`), `GEMINI_API_KEY` (only if `AI_ENABLED=true`).
+- Optional Client Flags: `VITE_APP_ENV` (`demo` / `staging` / `live`), `VITE_FLAG_REAL_PAYMENTS` (`false`), `VITE_FLAG_REAL_ESCROW` (`false`), `VITE_FLAG_REAL_FACTORING` (`false`), `VITE_FLAG_REAL_CREDIT` (`false`).
 
-## Safe Demo Configuration (Zero Paid Keys Required)
-- Leave `AI_ENABLED="false"` (default) and `GEMINI_API_KEY` unset for public demo deployments.
-- Frontend gracefully offers one-click **Multilingual Rule Match** fallback (`VI/EN/ZH/JA/KO`).
-- Never expose private keys via `VITE_*` variables.
+## Post-Deploy Acceptance Step
+After syncing to GitHub `main` and Vercel finishes building, re-run:
+```bash
+curl -i https://vietsource.vercel.app/api/health
+curl -i https://vietsource.vercel.app/api/version
+curl -i -X POST -H "Content-Type: application/json" -d '{"prompt":"Need 20 tons coffee","lang":"en"}' https://vietsource.vercel.app/api/ai/sourcing
+```
+Expect `200`, `200`, and `503` (`AI_DISABLED_DEMO`) with `application/json`.

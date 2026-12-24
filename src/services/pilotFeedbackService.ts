@@ -1,9 +1,11 @@
 /**
- * VietSource Global — Persisted Pilot Feedback & Accurate Pilot Metric Aggregation Service
+ * VietSource Global — Persisted Pilot Feedback, Explicit Cohort Registry & Accurate KPI Service
  *
- * Uses Firestore `getCountFromServer` for accurate aggregate KPIs (never hardcoding 0
- * when a count is unavailable or unauthorized), and persists pilot feedback records
- * into `/pilot_feedback/{feedbackId}` with strict lifecycle & tenant isolation.
+ * Governance guarantees:
+ * - Service Providers count DISTINCT provider organizations (not listing rows).
+ * - Sourcing Partners count DISTINCT approved partner records (not pending/rejected rows).
+ * - Pilot membership uses explicit persisted `/pilot_cohorts/{id}` records (never ID prefixes).
+ * - Unavailable or unauthorized metrics return `actual: null` with `source: 'unavailable'`.
  */
 import {
   collection,
@@ -22,6 +24,9 @@ import {
 import { db } from '../lib/firebase';
 import {
   canTransitionFeedbackStatus,
+  countDistinctApprovedPartners,
+  countDistinctServiceProviderOrgs,
+  type PilotCohortRecord,
   type PilotFeedbackAuditEvent,
   type PilotFeedbackEntry,
   type PilotFeedbackStatus,
@@ -36,6 +41,8 @@ function tsToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
+const DISTINCT_SCAN_CAP = 200;
+
 export async function fetchPersistedPilotCollectionCounts(options: {
   isAdmin: boolean;
   isSignedIn: boolean;
@@ -47,18 +54,30 @@ export async function fetchPersistedPilotCollectionCounts(options: {
 }> {
   const fetchedAtIso = new Date().toISOString();
 
-  // service_listings is publicly readable in firestore.rules
+  // Distinct service-provider organizations from publicly readable service_listings
   let serviceProviders: PilotMetricValue = {
     count: null,
     source: 'unavailable',
-    note: 'Firestore service_listings aggregate unavailable',
+    note: 'Firestore service_listings unavailable',
   };
   try {
-    const snap = await getCountFromServer(collection(db, 'service_listings'));
+    const snap = await getDocs(query(collection(db, 'service_listings'), limit(DISTINCT_SCAN_CAP)));
+    const rows = snap.docs.map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      return {
+        ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+        providerName: typeof data.providerName === 'string' ? data.providerName : '',
+      };
+    });
+    const distinctOrgs = countDistinctServiceProviderOrgs(rows);
+    const cappedNote =
+      snap.size >= DISTINCT_SCAN_CAP
+        ? `distinct orgs (first ${DISTINCT_SCAN_CAP} listings)`
+        : `distinct orgs across ${snap.size} listing(s)`;
     serviceProviders = {
-      count: snap.data().count,
-      source: 'firestore_aggregate',
-      note: 'service_listings live server count',
+      count: distinctOrgs,
+      source: 'firestore_live',
+      note: cappedNote,
     };
   } catch {
     serviceProviders = {
@@ -68,25 +87,43 @@ export async function fetchPersistedPilotCollectionCounts(options: {
     };
   }
 
-  // partners requires authenticated owner or admin in firestore.rules
+  // Distinct APPROVED sourcing partners (admin-only global query)
   let sourcingPartners: PilotMetricValue = {
     count: null,
     source: 'unavailable',
-    note: 'Requires admin role for global partner count',
+    note: 'Requires admin role for approved partner count',
   };
   if (options.isAdmin) {
     try {
-      const snap = await getCountFromServer(collection(db, 'partners'));
+      const snap = await getDocs(
+        query(
+          collection(db, 'partners'),
+          where('approvalStatus', '==', 'approved'),
+          limit(DISTINCT_SCAN_CAP),
+        ),
+      );
+      const rows = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+          approvalStatus: typeof data.approvalStatus === 'string' ? data.approvalStatus : '',
+        };
+      });
+      const distinctApproved = countDistinctApprovedPartners(rows);
       sourcingPartners = {
-        count: snap.data().count,
-        source: 'firestore_aggregate',
-        note: 'partners live server count (admin)',
+        count: distinctApproved,
+        source: 'firestore_live',
+        note:
+          snap.size >= DISTINCT_SCAN_CAP
+            ? `distinct approved partners (capped ${DISTINCT_SCAN_CAP})`
+            : 'distinct approved sourcing partners (admin)',
       };
     } catch {
       sourcingPartners = {
         count: null,
         source: 'unavailable',
-        note: 'Unable to aggregate partners collection',
+        note: 'Unable to query approved partners',
       };
     }
   }
@@ -114,6 +151,80 @@ export async function fetchPersistedPilotCollectionCounts(options: {
   }
 
   return { serviceProviders, sourcingPartners, rfqsTotal, fetchedAtIso };
+}
+
+export async function listPilotCohortRecords(options: {
+  isAdmin: boolean;
+  maxResults?: number;
+}): Promise<{ records: PilotCohortRecord[]; available: boolean; note: string }> {
+  if (!options.isAdmin) {
+    return {
+      records: [],
+      available: false,
+      note: 'Admin authorization required to view global pilot cohort registry.',
+    };
+  }
+  try {
+    const cap = Math.min(Math.max(options.maxResults || 100, 1), 200);
+    const snap = await getDocs(
+      query(collection(db, 'pilot_cohorts'), orderBy('joinedAt', 'desc'), limit(cap)),
+    );
+    const records: PilotCohortRecord[] = snap.docs.map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      return {
+        id: String(data.id || d.id),
+        pilotCohortId: String(data.pilotCohortId || ''),
+        organizationId: String(data.organizationId || ''),
+        participantType: (data.participantType as PilotCohortRecord['participantType']) || 'supplier',
+        invitationStatus: (data.invitationStatus as PilotCohortRecord['invitationStatus']) || 'invited',
+        approvalStatus: (data.approvalStatus as PilotCohortRecord['approvalStatus']) || 'pending',
+        joinedAtIso: tsToIso(data.joinedAt),
+        active: Boolean(data.active),
+        dataProvenance: (data.dataProvenance as PilotCohortRecord['dataProvenance']) || 'pilot_cohort',
+        verificationStatus:
+          (data.verificationStatus as PilotCohortRecord['verificationStatus']) || 'pending_verification',
+        authorizedAdminUid: String(data.authorizedAdminUid || ''),
+        persisted: true,
+      };
+    });
+    return {
+      records,
+      available: true,
+      note: `${records.length} explicit persisted cohort record(s) loaded.`,
+    };
+  } catch {
+    return {
+      records: [],
+      available: false,
+      note: 'Pilot cohort registry unavailable (offline or missing index/permissions).',
+    };
+  }
+}
+
+export async function createPilotCohortRecord(
+  record: PilotCohortRecord,
+  adminUid: string,
+): Promise<PilotCohortRecord> {
+  await setDoc(doc(db, 'pilot_cohorts', record.id), {
+    id: record.id,
+    pilotCohortId: record.pilotCohortId,
+    organizationId: record.organizationId,
+    participantType: record.participantType,
+    invitationStatus: record.invitationStatus,
+    approvalStatus: record.approvalStatus,
+    active: record.active,
+    dataProvenance: record.dataProvenance,
+    verificationStatus: record.verificationStatus,
+    authorizedAdminUid: adminUid,
+    joinedAt: serverTimestamp(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return {
+    ...record,
+    authorizedAdminUid: adminUid,
+    persisted: true,
+  };
 }
 
 export async function listPilotFeedbackEntries(options: {

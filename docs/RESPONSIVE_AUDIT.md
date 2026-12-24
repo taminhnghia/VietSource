@@ -1,25 +1,32 @@
-# Responsive Layout Audit (`v4.8.0` / `v5.9.0-rc.1`)
+# Responsive Audit — VietSource Global (`v4.8.0` / `v5.9.0-rc.1`)
 
-Date: 2026-12-24
-Horizontal Overflow Tolerance: **≤ 4px** (NO global `overflow-x: hidden` used).
+## 1. Confirmed CI Failure Root Cause (`51565524374`)
+At `768px` (`md:`), `Header.tsx` switched from mobile to a single-row desktop bar (`hidden md:flex items-center gap-7`) with 5 long Vietnamese `whitespace-nowrap shrink-0` labels, producing **177px–186px** horizontal overflow across every route:
+- Homepage: `180px`
+- B2B Marketplace: `180px`
+- Suppliers Directory: `184px`
+- Retail Marketplace: `186px`
+- Wiki Center: `177px`
 
-## Confirmed CI Failures Addressed (Run `51294016963`)
-1. **Desktop responsive overflow (`98px`) & Mobile responsive overflow (`99px`)**:
-   - Both Playwright projects (`desktop-chromium` and `mobile-chromium`) execute the 5-viewport loop starting at `360px`.
-   - **Root Cause #1 (`src/App.tsx`)**: The utility toolbar action container (`flex items-center gap-1.5 shrink-0`) held 7 `whitespace-nowrap` controls (including the always-visible `"Cài ứng dụng"` label in `PWAInstallButton.tsx`), totaling ~458–459px on a `360px` viewport.
-   - **Root Cause #2 (`src/components/GlobalSearchBar.tsx`)**: Forced `flex-1 min-w-[240px] sm:min-w-[300px]` without `w-full min-w-0`.
-   - **Root Cause #3 (`src/components/MatchNotificationBell.tsx`)**: Popover used `absolute right-0 w-[320px]`, which could clip outside narrow mobile viewports.
-   - **Root Cause #4 (`B2BMarketplaceView.tsx`, `SuppliersDirectoryView.tsx`, `RetailMallView.tsx`, `WikiGuideView.tsx`)**: Horizontal scroll bars and product-card action rows lacked `min-w-0` / `flex-wrap`.
+## 2. Rebuilt Breakpoint Architecture (`src/components/Header.tsx`)
+No global `overflow-x: hidden` is used anywhere.
 
-## Fixes Applied
-- `src/App.tsx`: added `min-w-0` to `<main>` and utility bar; enabled `flex-wrap` on controls and action button rows; constrained mobile `<select>` max widths (`max-w-[92px]` / `max-w-[82px]` below `sm:`).
-- `src/components/PWAInstallButton.tsx`: icon-only below `sm:` with preserved `aria-label` and `title`.
-- `src/components/GlobalSearchBar.tsx`: changed to `w-full min-w-0 sm:flex-1 sm:min-w-[260px] max-w-xl`.
-- `src/components/MatchNotificationBell.tsx`: switched mobile popover to `fixed inset-x-3 top-20 w-auto max-w-[calc(100vw-1.5rem)]`.
-- `src/components/B2BMarketplaceView.tsx`: allowed hero CTAs to wrap (`min-w-0 text-center`), added `min-w-0 max-w-full flex-1` to category filter strip, and added `flex-wrap min-w-0` to product card button rows.
-- `src/components/SuppliersDirectoryView.tsx`, `RetailMallView.tsx`, `WikiGuideView.tsx`: added `min-w-0 w-full max-w-full` to horizontal tab/category scrollers.
+| Viewport Tier | Breakpoint | Navigation Behavior |
+| :--- | :--- | :--- |
+| Mobile | `< 768px` (`360, 390, 414, 640, 767px`) | Compact brand + hamburger Menu trigger (slide-down Navigation Drawer containing all 6 routes including Wiki) + Sign In button + native 5-tab bottom bar |
+| Tablet | `768px – 1023px` (`768, 820px`) | Compact brand + 3 concise links (`Chợ sỉ`/`B2B`, `Mua lẻ`/`Retail`, `Nhà máy`/`Factories`) + **`More` overflow menu** (`RFQ`, `Console`, `Wiki`) + Sign In |
+| Compact Desktop | `1024px – 1279px` (`1024px`) | All 5 core destinations with concise labels (`gap-3.5 text-[13px]`) + Sign In |
+| Large Desktop | `>= 1280px` (`1280, 1440px`) | Full expanded navigation (`gap-6 text-sm`) with full translated labels + Sign In |
 
-## Playwright Instrumentation Added
-`tests/e2e/vietsource-smoke.spec.ts` now audits `/`, `/?page=b2b`, `/?page=suppliers`, `/?page=rfq`, `/?page=retail`, and `/?page=wiki` at **360px, 390px, 768px, 1024px, and 1440px**, logging exact offending DOM elements (`tag`, `className`, `rectLeft`, `rectRight`, `rectWidth`, `overflowPx`) if overflow exceeds `4px`.
+## 3. Additional Containment Checks
+- Header inner container uses `w-full max-w-[1360px] min-w-0`.
+- `<main>` and utility bar use `min-w-0`, wrapping controls cleanly on small screens.
+- Horizontal category scrollers keep scrolling intentionally local (`min-w-0 max-w-full`).
+- Keyboard navigation (`Escape` closes drawer/overflow menu; outside click closes overflow menu) and ARIA attributes (`aria-expanded`, `aria-controls`, `aria-haspopup`) verified in code.
 
-> **Verification Status**: Browser binary unavailable in AI Studio container (`BROWSER_MISSING`). Re-run `playwright-e2e` in GitHub Actions after syncing to confirm 0px–4px overflow on live Chromium.
+## 4. Automated Test Matrix (`tests/e2e/vietsource-smoke.spec.ts`)
+- **Acceptance tolerance**: `<= 4px` document horizontal overflow.
+- **Tested widths (10)**: `360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px`.
+- **Languages**: Vietnamese (default) and English (`?lang=en`).
+- **Assertions**: Overflow offenders with bounding rects, header Sign In button visibility bounds, mobile drawer open/navigate, and tablet `More` overflow menu open/navigate.
+- **Execution status**: Pending GitHub Actions Chromium re-run (no Chromium binary inside container).

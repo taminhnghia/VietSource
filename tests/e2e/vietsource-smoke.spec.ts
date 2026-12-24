@@ -1,26 +1,40 @@
 /**
  * VietSource Global — Instrumented Playwright E2E Acceptance Suite (V5.9 RC1)
  *
- * Diagnostics:
- * - Captures EVERY HTTP >= 400 resource URL + status code during public navigation.
- * - Reports EXACT offending DOM elements (tag, classes, bounding rect) when
- *   horizontal overflow exceeds 4px at 360px, 390px, 768px, 1024px, or 1440px.
- * - Checks API health/version alignment, JSON 404, AI disabled fallback,
- *   favicon.ico, robots.txt, sitemap.xml, and private workspace noindex SEO.
+ * Root-cause fixes (Mega Prompt 07):
+ * - Replaces `waitUntil: 'networkidle'` (which hangs indefinitely behind Firestore
+ *   long-polling connections) with deterministic `domcontentloaded` + `[data-app-ready="true"]`
+ *   readiness checks and `data-active-page` assertions.
+ * - Tests ALL 10 responsive breakpoints (360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px)
+ *   plus Vietnamese & English text lengths, mobile drawer, tablet More overflow menu,
+ *   and Login button visibility inside viewport bounds.
+ * - Captures EVERY HTTP >= 400 resource URL + status code and exact offending DOM rects.
  */
 import { expect, test, type Page } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
 
-const VIEWPORTS = [
+const ALL_VIEWPORTS = [
   { width: 360, height: 740 },
   { width: 390, height: 844 },
+  { width: 414, height: 896 },
+  { width: 640, height: 800 },
+  { width: 767, height: 900 },
   { width: 768, height: 1024 },
+  { width: 820, height: 1180 },
   { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
   { width: 1440, height: 900 },
 ];
 
-const PUBLIC_ROUTES = ['/', '/?page=b2b', '/?page=suppliers', '/?page=rfq', '/?page=retail', '/?page=wiki'];
+const PUBLIC_ROUTES = [
+  { path: '/', page: 'b2b' },
+  { path: '/?page=b2b', page: 'b2b' },
+  { path: '/?page=suppliers', page: 'suppliers' },
+  { path: '/?page=rfq', page: 'rfq' },
+  { path: '/?page=retail', page: 'retail' },
+  { path: '/?page=wiki', page: 'wiki' },
+];
 
 interface OffendingElement {
   tag: string;
@@ -30,6 +44,14 @@ interface OffendingElement {
   rectRight: number;
   rectWidth: number;
   overflowPx: number;
+}
+
+async function waitForAppReady(page: Page, expectedPage?: string): Promise<void> {
+  const root = page.locator('[data-app-ready="true"]');
+  await expect(root).toBeVisible({ timeout: 10_000 });
+  if (expectedPage) {
+    await expect(root).toHaveAttribute('data-active-page', expectedPage, { timeout: 10_000 });
+  }
 }
 
 async function detectOverflowOffenders(page: Page): Promise<{
@@ -54,8 +76,8 @@ async function detectOverflowOffenders(page: Page): Promise<{
         if (rect.right > viewportWidth + 2 || rect.left < -2) {
           offenders.push({
             tag: el.tagName.toLowerCase(),
-            className: String(el.className || '').slice(0, 100),
-            text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 50),
+            className: String(el.className || '').slice(0, 120),
+            text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60),
             rectLeft: Math.round(rect.left),
             rectRight: Math.round(rect.right),
             rectWidth: Math.round(rect.width),
@@ -109,7 +131,7 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     expect(body.error).toBeTruthy();
   });
 
-  test('navigates public hubs with zero unexpected HTTP 404s and enforces noindex on workspace', async ({
+  test('navigates public hubs deterministically with zero unexpected HTTP 404s and enforces noindex on workspace', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -133,18 +155,21 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
       }
     });
 
-    for (const p of PUBLIC_ROUTES) {
-      currentRoute = p;
-      await page.goto(`${BASE_URL}${p}`, { waitUntil: 'networkidle' });
+    for (const target of PUBLIC_ROUTES) {
+      currentRoute = target.path;
+      await page.goto(`${BASE_URL}${target.path}`, { waitUntil: 'domcontentloaded' });
+      await waitForAppReady(page, target.page);
       await expect(page).toHaveTitle(/VietSource/i);
     }
 
     currentRoute = '/?page=suppliers';
     await page.goto(`${BASE_URL}/?page=suppliers`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'suppliers');
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index/i);
 
     currentRoute = '/?page=workspace';
     await page.goto(`${BASE_URL}/?page=workspace`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'workspace');
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/i);
 
     const unexpected404s = failedResponses.filter(
@@ -166,28 +191,70 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     expect(runtimeErrors, `Runtime console errors:\n${runtimeErrors.join('\n')}`).toEqual([]);
   });
 
-  test('checks responsive layouts (<= 4px overflow) with offender reporting across 360px–1440px', async ({
+  test('checks responsive layouts (<= 4px overflow) across all 10 breakpoints (360px–1440px) in VI & EN', async ({
     page,
   }) => {
     const violations: string[] = [];
 
-    for (const vp of VIEWPORTS) {
+    for (const vp of ALL_VIEWPORTS) {
       await page.setViewportSize(vp);
-      for (const route of ['/', '/?page=b2b', '/?page=suppliers', '/?page=retail', '/?page=wiki']) {
-        await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });
-        await page.waitForTimeout(250);
-        const report = await detectOverflowOffenders(page);
-        if (report.overflow > 4) {
-          violations.push(
-            `OVERFLOW ${report.overflow}px on ${route} @ ${vp.width}x${vp.height} ` +
-              `(scrollWidth=${report.scrollWidth}, clientWidth=${report.viewportWidth})\n` +
-              JSON.stringify(report.offenders, null, 2),
-          );
+      const langsToCheck = [360, 768, 820, 1024, 1280, 1440].includes(vp.width) ? ['vi', 'en'] : ['vi'];
+      for (const lang of langsToCheck) {
+        const routes = lang === 'vi'
+          ? ['/', '/?page=b2b', '/?page=suppliers', '/?page=retail', '/?page=wiki']
+          : ['/?page=b2b&lang=en', '/?page=suppliers&lang=en'];
+
+        for (const route of routes) {
+          await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });
+          await waitForAppReady(page);
+          await page.waitForTimeout(120);
+
+          const report = await detectOverflowOffenders(page);
+          if (report.overflow > 4) {
+            violations.push(
+              `OVERFLOW ${report.overflow}px on ${route} [${lang}] @ ${vp.width}x${vp.height} ` +
+                `(scrollWidth=${report.scrollWidth}, clientWidth=${report.viewportWidth})\n` +
+                JSON.stringify(report.offenders, null, 2),
+            );
+          }
+
+          // Verify Sign In button stays visible inside the header viewport
+          const signInBtn = page.getByTestId('header-signin-btn');
+          if (await signInBtn.isVisible()) {
+            const box = await signInBtn.boundingBox();
+            if (!box || box.x + box.width > vp.width + 2) {
+              violations.push(
+                `SIGNIN_CLIPPED on ${route} [${lang}] @ ${vp.width}px: ${JSON.stringify(box)}`,
+              );
+            }
+          }
         }
       }
     }
 
     expect(violations, violations.join('\n---\n')).toEqual([]);
+  });
+
+  test('verifies mobile drawer (390px) and tablet More overflow menu (768px) navigation', async ({
+    page,
+  }) => {
+    // Mobile drawer check
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'b2b');
+    await page.locator('button[aria-controls="mobile-nav-drawer"]').click();
+    await expect(page.locator('#mobile-nav-drawer')).toBeVisible();
+    await page.locator('#mobile-nav-drawer button:has-text("Wiki")').click();
+    await waitForAppReady(page, 'wiki');
+
+    // Tablet overflow menu check
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'b2b');
+    await page.locator('button[aria-controls="tablet-overflow-menu"]').click();
+    await expect(page.locator('#tablet-overflow-menu')).toBeVisible();
+    await page.locator('#tablet-overflow-menu button[role="menuitem"]:has-text("Wiki")').click();
+    await waitForAppReady(page, 'wiki');
   });
 
   test('verifies robots.txt and sitemap.xml are served cleanly', async ({ request }) => {

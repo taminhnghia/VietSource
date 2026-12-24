@@ -1,21 +1,19 @@
-# Release Status — VietSource Global `v4.8.0` (`v5.9.0-rc.1`)
+# Release Notes — VietSource Global `v4.8.0` / `v5.9.0-rc.1`
 
-Date: 2026-12-23  
-Status: **Release Candidate (`v5.9.0-rc.1`)** — **NOT** yet declared `V5.9 Pilot Ready`.
+- **Release Designation**: **`v5.9.0-rc.1` (Release Candidate)**
+- **Technical Semver**: `4.8.0` (matches `package.json`, `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/version.ts`, and footer)
+- **Date**: 2026-12-24
+- **Baseline Commit Cited**: `7c818301c317b4032e98948a02f612f179284ce8` (local container has no `.git` repo; final SHA will be recorded on GitHub sync)
 
-## Summary of Changes (Mega Prompt 05)
-- **Version Alignment:** `APP_RELEASE_CANDIDATE` aligned to `v5.9.0-rc.1` across `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/version`, unit tests, and Playwright E2E tests (semver `4.8.0` matches `package.json`).
-- **Security Hardening (30 Secured Collections):** Tightened `procurement_requisitions` `create` rule to require active org membership (`isOrgActiveMember`); added 30th secured collection `/import_batches/{batchId}` with strict org/owner isolation, immutable audit metadata, and rollback-only updates (`allow delete: if false`); expanded `firestore.rules.test.ts` to **43 executable scenarios**. Deployed live via `fax.DeployRules`.
-- **Single-Source Ecosystem Adapters:** Consolidated duplicate adapter modules into `src/lib/ecosystemAdapters.ts` (health checks, retry policies, idempotent replay cache, audit history, ROAR Coffee pilot flag) with `src/integrations/ecosystemAdapters.ts` as a thin compatibility facade.
-- **Master Data Governance & Safe CSV Tool:** Added Vietnam export provinces/ports, HS code references, business entity types, deterministic Data Quality Score (0–100), CSV template download, batch history UI, and cross-tenant rollback guard.
-- **Market Pilot & Control Center:** Added `src/lib/pilotGovernance.ts` and `src/components/MarketPilotCenter.tsx` (pilot targets vs actual Firestore counts, 19-stage lifecycle map, ROAR Coffee pilot template, live safety-flag readout, ecosystem health/audit panel, sanitized feedback reporter & JSON export).
-- **Testing:** `bun run test:unit` **36/36 pass (161 assertions)**; `eslint firestore.rules` **PASS**; `vite build` **PASS**; `tsc --noEmit` **PASS**; live local HTTP smoke probe **PASS**; Playwright expanded with 5 responsive viewports (`360px`–`1440px`).
+## Key Mega Prompt 07 Fixes
+1. **Responsive App Shell Rebuilt** — eliminated confirmed `177px–186px` overflow at `768px` across all 5 public routes using mobile drawer + bottom tabs, tablet 3 compact links + `More` overflow menu, compact desktop short labels, and full expanded desktop nav.
+2. **Playwright Navigation Timeout Fixed** — replaced `waitUntil: 'networkidle'` (which hung on Firestore long-polling) with deterministic `[data-app-ready="true"]` readiness markers and expanded coverage to 10 breakpoints (`360–1440px`) in VI & EN.
+3. **Vercel Serverless `/api/*` HTTP 500 Fixed** — diagnosed live `FUNCTION_INVOCATION_FAILED` (`ERR_MODULE_NOT_FOUND` on Node 22 ESM extensionless imports) across `/api/health`, `/api/version`, and `POST /api/ai/sourcing`; rebuilt handlers to be standalone ESM-safe with zero-crash fallbacks.
+4. **Explicit Pilot Cohort Governance** — added 32nd Firestore collection `/pilot_cohorts/{cohortEntryId}` (deployed live), removed prefix-based `id.startsWith('pilot_')` filtering, and upgraded KPI queries to count distinct service-provider organizations and distinct approved sourcing partners.
+5. **Security & Acceptance Suites Expanded** — 50 executable Firestore rules scenarios (`firestore.rules.test.ts`), 15 Auth+Firestore business acceptance checks (`tests/integration/business-acceptance.ts`), and 46 passing unit tests (`tests/unit/`).
+6. **PWA Stale-Chunk Recovery** — added once-per-session guarded `vite:preloadError` reload handler in `src/main.tsx`.
 
-## External Gates Still Required Before Declaring `V5.9 Pilot Ready`
-1. Push changes via AI Studio **GitHub** integration to `taminhnghia/VietSource`.
-2. Pass GitHub Actions **JDK 25 / Node 22 / `firebase-tools@16.0.1`** Emulator suite (**43/43** scenarios) — `JAVA_MISSING` in container.
-3. Pass GitHub Actions **`playwright-e2e`** suite (desktop Chrome, Pixel 7, 5 viewports) — `BROWSER_MISSING` in container.
-4. Probe live deployment at `https://vietsource.vercel.app/` (`/api/health`, `/api/version` returning `v5.9.0-rc.1`, `/api/ai/sourcing` returning 503 JSON, `/robots.txt`, `/sitemap.xml`).
-
-## Commercial Safety Locks (Unchanged)
-Real payments, escrow custody, invoice factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), and live external ecosystem syncs (`liveSyncEnabled: false`) remain strictly disabled.
+## Promotion Criteria to `V5.9 Pilot Ready`
+This release retains **Release Candidate (`v5.9.0-rc.1`)** status until:
+- GitHub Actions passes all 3 jobs (Build/Unit/Assets, JDK 25 Emulator 50+15 checks, Playwright Chromium 10-breakpoint VI/EN).
+- Vercel redeploy passes live `/api/health` (`200`), `/api/version` (`200`), and `POST /api/ai/sourcing` (`503`) probes.

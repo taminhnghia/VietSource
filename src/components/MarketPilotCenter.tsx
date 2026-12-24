@@ -28,9 +28,11 @@ import {
 import {
   buildPilotProgressSnapshot,
   BUSINESS_LIFECYCLE_GATES,
+  filterSuppliersByCohortRecords,
   PILOT_FEEDBACK_TRANSITIONS,
   ROAR_COFFEE_PILOT_TEMPLATE,
   validatePilotFeedback,
+  type PilotCohortRecord,
   type PilotFeedbackEntry,
   type PilotFeedbackStatus,
   type PilotMetricSource,
@@ -39,6 +41,7 @@ import {
 import {
   createPilotFeedbackEntry,
   fetchPersistedPilotCollectionCounts,
+  listPilotCohortRecords,
   listPilotFeedbackEntries,
   transitionPilotFeedbackStatus,
 } from '../services/pilotFeedbackService';
@@ -108,6 +111,10 @@ export function MarketPilotCenter({
     note: isAdmin ? 'Awaiting Firestore aggregate refresh' : 'Admin role required',
   });
   const [rfqsAggregateMetric, setRfqsAggregateMetric] = useState<PilotMetricValue | null>(null);
+  const [cohortRecords, setCohortRecords] = useState<PilotCohortRecord[]>([]);
+  const [cohortRegistryNote, setCohortRegistryNote] = useState<string>(
+    'Explicit persisted /pilot_cohorts registry not yet loaded.',
+  );
 
   // Persisted Pilot Feedback Center state
   const [fbCategory, setFbCategory] = useState<PilotFeedbackEntry['category']>('workflow');
@@ -126,11 +133,16 @@ export function MarketPilotCenter({
   const refreshCounts = useCallback(async () => {
     setCountsLoading(true);
     try {
-      const res = await fetchPersistedPilotCollectionCounts({ isAdmin, isSignedIn });
+      const [res, cohortRes] = await Promise.all([
+        fetchPersistedPilotCollectionCounts({ isAdmin, isSignedIn }),
+        listPilotCohortRecords({ isAdmin, maxResults: 100 }),
+      ]);
       setServiceProvidersMetric(res.serviceProviders);
       setSourcingPartnersMetric(res.sourcingPartners);
       setRfqsAggregateMetric(res.rfqsTotal);
       setCountsUpdatedAt(res.fetchedAtIso);
+      setCohortRecords(cohortRes.records);
+      setCohortRegistryNote(cohortRes.note);
     } finally {
       setCountsLoading(false);
     }
@@ -161,10 +173,10 @@ export function MarketPilotCenter({
     }
   }, [activeView, isSignedIn, refreshFeedback]);
 
-  // Explicit cohort filtering separates real/pilot cohort records from seeded demo catalog
+  // Explicit persisted cohort membership filtering (NO ID prefix conventions)
   const cohortSuppliers = useMemo(
-    () => suppliers.filter((s) => s.id.startsWith('pilot_') || s.id === ROAR_COFFEE_PILOT_TEMPLATE.supplierId),
-    [suppliers],
+    () => filterSuppliersByCohortRecords(suppliers, cohortRecords),
+    [suppliers, cohortRecords],
   );
   const verifiedSuppliersCount = useMemo(
     () => suppliers.filter((s) => s.status === 'verified').length,
@@ -375,6 +387,7 @@ export function MarketPilotCenter({
               <span className="text-slate-300">|</span>
               <span>
                 {isVi ? 'Nhóm thí điểm:' : 'Pilot cohort:'} <strong>{cohortSuppliers.length}</strong>
+                <span className="ml-1 text-[10px] text-slate-500">({cohortRegistryNote})</span>
               </span>
             </div>
             <div className="flex items-center gap-1">

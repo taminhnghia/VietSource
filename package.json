@@ -14,6 +14,7 @@
     "lint:rules": "eslint firestore.rules",
     "test:unit": "bun test tests/unit",
     "test:security": "firebase emulators:exec --project demo-vietsource-test --only firestore \"bunx tsx firestore.rules.test.ts --execute\"",
+    "test:acceptance": "firebase emulators:exec --project demo-vietsource-test --only auth,firestore \"bunx tsx tests/integration/business-acceptance.ts\"",
     "test:e2e": "bunx playwright test",
     "verify:assets": "node scripts/verify-assets.mjs --dist"
   },
