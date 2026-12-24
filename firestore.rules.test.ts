@@ -84,6 +84,9 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 41, suite: 'v5_enterprise', name: 'Stale Trade Room revisionNumber Update Rejected', collectionPath: '/trade_rooms/room_occ', operation: 'update', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'incoming.revisionNumber == existing.revisionNumber + 1' },
   { id: 42, suite: 'v5_enterprise', name: 'Cross-Org Procurement Requisition Injection Denied', collectionPath: '/procurement_requisitions/prq_evil', operation: 'create', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember required on incoming.orgId' },
   { id: 43, suite: 'v5_enterprise', name: 'Cross-Tenant CSV Import Batch Creation Denied', collectionPath: '/import_batches/imp_evil', operation: 'create', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isOrgActiveMember required on import_batches orgId' },
+  { id: 44, suite: 'v5_enterprise', name: 'Non-Owner Cannot Read Private Pilot Feedback', collectionPath: '/pilot_feedback/fb_private_a', operation: 'get', actor: 'supplierB', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'reporterUid == auth.uid || isAdmin()' },
+  { id: 45, suite: 'v5_enterprise', name: 'Non-Admin Cannot Self-Resolve Pilot Feedback on Create', collectionPath: '/pilot_feedback/fb_spoof', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'status == submitted required on create' },
+  { id: 46, suite: 'v5_enterprise', name: 'Non-Admin Cannot Delete Pilot Feedback Audit Record', collectionPath: '/pilot_feedback/fb_private_a', operation: 'delete', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'allow delete: if false' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -240,6 +243,14 @@ async function runEmulatorSuite() {
       await setDoc(doc(db, 'commission_ledger', 'com_01'), {
         id: 'com_01', partnerOwnerUid: 'supplierB', amountUsd: 120,
         payoutMode: 'sandbox_disabled', status: 'pending_sandbox', createdAt: ts,
+      });
+      await setDoc(doc(db, 'pilot_feedback', 'fb_private_a'), {
+        id: 'fb_private_a', orgId: 'org_team', reporterUid: 'buyerA',
+        category: 'workflow', severity: 'medium', affectedModule: 'SmartTradeRoom',
+        description: 'Private pilot issue reported by Buyer A.',
+        attachmentUrl: '', status: 'submitted', assignedOperatorUid: '', resolution: '',
+        auditHistory: [{ at: '2026-12-24T00:00:00Z', actorUid: 'buyerA', action: 'submitted', note: 'Seeded' }],
+        createdAt: ts, updatedAt: ts,
       });
     });
 
@@ -468,6 +479,19 @@ async function runEmulatorSuite() {
         status: 'committed', provenance: 'sandbox',
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       })));
+    await check(44, 'DENY: Non-Owner Cannot Read Private Pilot Feedback', () =>
+      assertFails(getDoc(doc(supplierDb, 'pilot_feedback', 'fb_private_a'))));
+    await check(45, 'DENY: Non-Admin Cannot Self-Resolve Pilot Feedback on Create', () =>
+      assertFails(setDoc(doc(buyerDb, 'pilot_feedback', 'fb_spoof'), {
+        id: 'fb_spoof', orgId: 'org_team', reporterUid: 'buyerA',
+        category: 'bug', severity: 'high', affectedModule: 'Checkout',
+        description: 'Attempting to spoof resolved feedback status.',
+        attachmentUrl: '', status: 'resolved', assignedOperatorUid: '', resolution: 'Fake',
+        auditHistory: [{ at: '2026-12-24T00:00:00Z', actorUid: 'buyerA', action: 'submitted', note: 'Spoof' }],
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+    await check(46, 'DENY: Non-Admin Cannot Delete Pilot Feedback Audit Record', () =>
+      assertFails(deleteDoc(doc(buyerDb, 'pilot_feedback', 'fb_private_a'))));
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);
     for (const f of failed) {

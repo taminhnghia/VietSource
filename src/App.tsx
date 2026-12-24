@@ -457,15 +457,15 @@ export default function App() {
             }}
           />
 
-          <div className="flex items-center justify-between lg:justify-end gap-2 sm:gap-2.5 flex-wrap">
-            <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-slate-50 border border-slate-200/80 rounded-lg">
-              <div className="inline-flex items-center gap-1 text-xs text-slate-600">
-                <Globe className="w-3.5 h-3.5 text-slate-400" />
+          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 w-full lg:w-auto min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 max-w-full px-2 py-1 bg-slate-50 border border-slate-200/80 rounded-lg">
+              <div className="inline-flex items-center gap-1 text-xs text-slate-600 min-w-0">
+                <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <select
                   aria-label={isVi ? 'Ngôn ngữ' : 'Language'}
                   value={lang}
                   onChange={(e) => handleLanguageChange(e.target.value as LangCode)}
-                  className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer text-xs"
+                  className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer text-xs max-w-[92px] sm:max-w-none"
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l.code} value={l.code}>
@@ -481,7 +481,7 @@ export default function App() {
                 aria-label={isVi ? 'Tiền tệ' : 'Currency'}
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="bg-transparent text-xs font-mono-num font-semibold text-[#1D4ED8] focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-mono-num font-semibold text-[#1D4ED8] focus:outline-none cursor-pointer max-w-[82px] sm:max-w-none"
               >
                 {CURRENCY_LIST.map((code) => (
                   <option key={code} value={code}>
@@ -491,7 +491,7 @@ export default function App() {
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
@@ -589,7 +589,7 @@ export default function App() {
 
       <main
         key={activePage}
-        className="flex-1 max-w-[1360px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-24 md:pb-20 vs-view-enter"
+        className="flex-1 min-w-0 max-w-[1360px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-24 md:pb-20 vs-view-enter"
       >
         <Suspense fallback={<PageSkeleton />}>
           {activePage === 'b2b' && (

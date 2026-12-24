@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   CheckCircle2,
   ClipboardList,
   Coffee,
@@ -27,10 +28,20 @@ import {
 import {
   buildPilotProgressSnapshot,
   BUSINESS_LIFECYCLE_GATES,
+  PILOT_FEEDBACK_TRANSITIONS,
   ROAR_COFFEE_PILOT_TEMPLATE,
   validatePilotFeedback,
   type PilotFeedbackEntry,
+  type PilotFeedbackStatus,
+  type PilotMetricSource,
+  type PilotMetricValue,
 } from '../lib/pilotGovernance';
+import {
+  createPilotFeedbackEntry,
+  fetchPersistedPilotCollectionCounts,
+  listPilotFeedbackEntries,
+  transitionPilotFeedbackStatus,
+} from '../services/pilotFeedbackService';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 
 interface MarketPilotCenterProps {
@@ -41,7 +52,28 @@ interface MarketPilotCenterProps {
   users: UserProfile[];
   rfqsCount?: number;
   currentUid?: string;
+  isAdmin?: boolean;
+  orgId?: string;
 }
+
+const SOURCE_LABELS: Record<PilotMetricSource, { vi: string; en: string; cls: string }> = {
+  firestore_live: { vi: 'Firestore Live', en: 'Firestore Live', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  firestore_aggregate: { vi: 'Firestore Aggregate', en: 'Firestore Aggregate', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  pilot_cohort: { vi: 'Pilot Cohort', en: 'Pilot Cohort', cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+  sandbox_persisted: { vi: 'Sandbox Persisted', en: 'Sandbox Persisted', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  demo_data: { vi: 'Demo Seed', en: 'Demo Seed', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  estimated: { vi: 'Estimated', en: 'Estimated', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  unavailable: { vi: 'Chưa khả dụng', en: 'Unavailable', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+};
+
+const FEEDBACK_STATUS_CLS: Record<PilotFeedbackStatus, string> = {
+  submitted: 'bg-slate-100 text-slate-800 border-slate-200',
+  reviewed: 'bg-blue-50 text-blue-800 border-blue-200',
+  assigned: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  in_progress: 'bg-amber-50 text-amber-900 border-amber-200',
+  resolved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  closed: 'bg-slate-200 text-slate-700 border-slate-300',
+};
 
 export function MarketPilotCenter({
   lang,
@@ -51,55 +83,214 @@ export function MarketPilotCenter({
   users,
   rfqsCount = 0,
   currentUid = 'demo',
+  isAdmin = false,
+  orgId = 'personal',
 }: MarketPilotCenterProps) {
   const isVi = lang === 'vi';
+  const isSignedIn = Boolean(currentUid && currentUid !== 'demo');
+
   const [activeView, setActiveView] = useState<'targets' | 'lifecycle' | 'safety' | 'adapters' | 'feedback'>('targets');
+  const [cohortOnly, setCohortOnly] = useState(false);
   const [syncHistory, setSyncHistory] = useState<EcosystemSyncResult[]>(() => getEcosystemSyncHistory());
   const [healthMsg, setHealthMsg] = useState<string | null>(null);
 
+  // Live Firestore aggregate KPI counts (null = unavailable, NEVER hardcoded 0)
+  const [countsLoading, setCountsLoading] = useState(false);
+  const [countsUpdatedAt, setCountsUpdatedAt] = useState<string>(() => new Date().toISOString());
+  const [serviceProvidersMetric, setServiceProvidersMetric] = useState<PilotMetricValue>({
+    count: null,
+    source: 'unavailable',
+    note: 'Awaiting Firestore aggregate refresh',
+  });
+  const [sourcingPartnersMetric, setSourcingPartnersMetric] = useState<PilotMetricValue>({
+    count: null,
+    source: 'unavailable',
+    note: isAdmin ? 'Awaiting Firestore aggregate refresh' : 'Admin role required',
+  });
+  const [rfqsAggregateMetric, setRfqsAggregateMetric] = useState<PilotMetricValue | null>(null);
+
+  // Persisted Pilot Feedback Center state
   const [fbCategory, setFbCategory] = useState<PilotFeedbackEntry['category']>('workflow');
   const [fbSeverity, setFbSeverity] = useState<PilotFeedbackEntry['severity']>('medium');
   const [fbModule, setFbModule] = useState('SmartTradeRoom');
+  const [fbAttachmentUrl, setFbAttachmentUrl] = useState('');
   const [fbSummary, setFbSummary] = useState('');
   const [fbError, setFbError] = useState<string | null>(null);
+  const [fbNotice, setFbNotice] = useState<string | null>(null);
+  const [fbBusy, setFbBusy] = useState(false);
   const [feedbackList, setFeedbackList] = useState<PilotFeedbackEntry[]>([]);
+  const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
 
   const adapters = useMemo(() => listEcosystemAdapters(), []);
 
+  const refreshCounts = useCallback(async () => {
+    setCountsLoading(true);
+    try {
+      const res = await fetchPersistedPilotCollectionCounts({ isAdmin, isSignedIn });
+      setServiceProvidersMetric(res.serviceProviders);
+      setSourcingPartnersMetric(res.sourcingPartners);
+      setRfqsAggregateMetric(res.rfqsTotal);
+      setCountsUpdatedAt(res.fetchedAtIso);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [isAdmin, isSignedIn]);
+
+  const refreshFeedback = useCallback(async () => {
+    if (!isSignedIn) return;
+    try {
+      const items = await listPilotFeedbackEntries({ uid: currentUid, isAdmin, maxResults: 40 });
+      setFeedbackList(items);
+    } catch {
+      // Keep existing list and show non-destructive error notice if unauthorized
+      setFbError(
+        isVi
+          ? 'Không thể tải phản hồi từ Firestore (kiểm tra quyền truy cập hoặc kết nối).'
+          : 'Unable to load persisted feedback from Firestore (check permissions or connectivity).',
+      );
+    }
+  }, [currentUid, isAdmin, isSignedIn, isVi]);
+
+  useEffect(() => {
+    void refreshCounts();
+  }, [refreshCounts]);
+
+  useEffect(() => {
+    if (activeView === 'feedback' && isSignedIn) {
+      void refreshFeedback();
+    }
+  }, [activeView, isSignedIn, refreshFeedback]);
+
+  // Explicit cohort filtering separates real/pilot cohort records from seeded demo catalog
+  const cohortSuppliers = useMemo(
+    () => suppliers.filter((s) => s.id.startsWith('pilot_') || s.id === ROAR_COFFEE_PILOT_TEMPLATE.supplierId),
+    [suppliers],
+  );
+  const verifiedSuppliersCount = useMemo(
+    () => suppliers.filter((s) => s.status === 'verified').length,
+    [suppliers],
+  );
+
   const progressRows = useMemo(() => {
-    const manufacturersCount = suppliers.filter(
+    const activeSuppliers = cohortOnly ? cohortSuppliers : suppliers;
+    const activeSupplierIds = new Set(activeSuppliers.map((s) => s.id));
+    const activeProducts = cohortOnly
+      ? products.filter((p) => activeSupplierIds.has(p.supplierId))
+      : products;
+    const manufacturersCount = activeSuppliers.filter(
       (s) => s.supplierType === 'direct_manufacturer' || s.supplierType === 'oem_odm_factory' || s.oemOdm,
     ).length;
     const completedSandboxWorkflows = orders.filter(
       (o) => o.status === 'completed' || o.status === 'shipped',
     ).length;
-    return buildPilotProgressSnapshot({
-      suppliersCount: suppliers.length,
-      manufacturersCount,
-      buyersCount: users.filter((u) => u.role === 'buyer').length,
-      serviceProvidersCount: 0,
-      sourcingPartnersCount: 0,
-      productsCount: products.length,
-      rfqsCount,
-      completedSandboxWorkflows,
-    });
-  }, [suppliers, products, orders, users, rfqsCount]);
+    const baseSource: PilotMetricSource = cohortOnly
+      ? 'pilot_cohort'
+      : isSignedIn
+        ? 'firestore_live'
+        : 'demo_data';
 
-  const handleSubmitFeedback = () => {
+    return buildPilotProgressSnapshot({
+      suppliersCount: { count: activeSuppliers.length, source: baseSource },
+      manufacturersCount: { count: manufacturersCount, source: baseSource },
+      buyersCount: { count: users.filter((u) => u.role === 'buyer').length, source: isSignedIn ? 'firestore_live' : 'demo_data' },
+      serviceProvidersCount: serviceProvidersMetric,
+      sourcingPartnersCount: sourcingPartnersMetric,
+      productsCount: { count: activeProducts.length, source: baseSource },
+      rfqsCount: rfqsAggregateMetric && rfqsAggregateMetric.count !== null
+        ? rfqsAggregateMetric
+        : { count: rfqsCount, source: isSignedIn ? 'firestore_live' : 'demo_data' },
+      completedSandboxWorkflows: { count: completedSandboxWorkflows, source: 'sandbox_persisted' },
+      lastUpdatedIso: countsUpdatedAt,
+      defaultSource: baseSource,
+    });
+  }, [
+    cohortOnly,
+    cohortSuppliers,
+    suppliers,
+    products,
+    orders,
+    users,
+    rfqsCount,
+    rfqsAggregateMetric,
+    serviceProvidersMetric,
+    sourcingPartnersMetric,
+    countsUpdatedAt,
+    isSignedIn,
+  ]);
+
+  const handleSubmitFeedback = async () => {
+    setFbNotice(null);
     const res = validatePilotFeedback({
       category: fbCategory,
       severity: fbSeverity,
       module: fbModule,
       summary: fbSummary,
       reporterUid: currentUid,
+      orgId,
+      attachmentUrl: fbAttachmentUrl,
     });
     if (!res.ok || !res.entry) {
       setFbError(res.error || 'Invalid feedback entry.');
       return;
     }
     setFbError(null);
-    setFeedbackList((prev) => [res.entry!, ...prev.slice(0, 19)]);
-    setFbSummary('');
+    setFbBusy(true);
+    try {
+      if (isSignedIn) {
+        const persisted = await createPilotFeedbackEntry(res.entry, currentUid);
+        setFeedbackList((prev) => [persisted, ...prev.filter((i) => i.id !== persisted.id)]);
+        setFbNotice(
+          isVi
+            ? `Đã lưu phản hồi ${persisted.id} lên Firestore.`
+            : `Persisted feedback ${persisted.id} to Firestore.`,
+        );
+      } else {
+        setFeedbackList((prev) => [res.entry!, ...prev.slice(0, 29)]);
+        setFbNotice(
+          isVi
+            ? 'Đã lưu nháp cục bộ (chưa đăng nhập nên chưa đồng bộ Firestore).'
+            : 'Saved as local draft only (sign in to persist to Firestore).',
+        );
+      }
+      setFbSummary('');
+      setFbAttachmentUrl('');
+    } catch (err) {
+      setFbError(
+        err instanceof Error
+          ? err.message
+          : isVi
+            ? 'Không thể lưu phản hồi.'
+            : 'Failed to persist feedback.',
+      );
+    } finally {
+      setFbBusy(false);
+    }
+  };
+
+  const handleTransitionStatus = async (entry: PilotFeedbackEntry, nextStatus: PilotFeedbackStatus) => {
+    if (!isAdmin || !isSignedIn) return;
+    setFbBusy(true);
+    setFbError(null);
+    setFbNotice(null);
+    try {
+      const updated = await transitionPilotFeedbackStatus({
+        entry,
+        nextStatus,
+        actorUid: currentUid,
+        assignedOperatorUid: nextStatus === 'assigned' ? currentUid : entry.assignedOperatorUid,
+        resolution: resolutionDrafts[entry.id] ?? entry.resolution,
+      });
+      setFeedbackList((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setFbNotice(
+        isVi
+          ? `Đã chuyển ${entry.id} sang trạng thái "${nextStatus}".`
+          : `Transitioned ${entry.id} to "${nextStatus}".`,
+      );
+    } catch (err) {
+      setFbError(err instanceof Error ? err.message : 'Status update failed.');
+    } finally {
+      setFbBusy(false);
+    }
   };
 
   const handleExportFeedback = () => {
@@ -115,12 +306,12 @@ export function MarketPilotCenter({
   };
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+    <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0 max-w-full">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm sm:text-base font-bold text-[#0F294A] inline-flex items-center gap-2">
-              <Flag className="w-4 h-4 text-[#1D4ED8]" />
+              <Flag className="w-4 h-4 text-[#1D4ED8] shrink-0" />
               {isVi
                 ? 'Trung tâm Kiểm soát, Nghiệm thu Nghiệp vụ & Thí điểm Thị trường (V5.8–V5.9 RC1)'
                 : 'Platform Control Center, Business Acceptance & Market Pilot (V5.8–V5.9 RC1)'}
@@ -129,10 +320,19 @@ export function MarketPilotCenter({
           </div>
           <p className="text-xs text-slate-600">
             {isVi
-              ? 'Tách bạch rõ mục tiêu thí điểm (Target) và số liệu thực lưu trên Firestore. Mọi cổng thanh toán, giải ngân và AI trả phí đang bị khóa an toàn.'
-              : 'Explicitly separates pilot target goals from persisted Firestore counts. Live payments, escrow, payouts, and paid AI remain locked.'}
+              ? 'Mỗi chỉ số đều hiển thị nguồn dữ liệu, thời gian cập nhật và tách bạch số liệu không khả dụng (không hiển thị giả thành 0).'
+              : 'Every metric reports its source and freshness. Unavailable or unauthorized counts display honestly as Unavailable — never zero.'}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void refreshCounts()}
+          disabled={countsLoading}
+          className="px-3 py-1.5 text-xs font-semibold text-[#0F294A] bg-slate-50 border border-slate-200 rounded-lg hover:border-[#1D4ED8] inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${countsLoading ? 'animate-spin' : ''}`} />
+          {isVi ? 'Làm mới số liệu' : 'Refresh Metrics'}
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-100 pb-3">
@@ -162,32 +362,90 @@ export function MarketPilotCenter({
 
       {activeView === 'targets' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {progressRows.map((m) => (
-              <div key={m.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-600">
-                  {isVi ? m.labelVi : m.labelEn}
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-base font-bold font-mono-num text-[#0F294A]">
-                    {m.actual} / {m.target}
-                  </span>
-                  <span className="text-[10px] font-semibold text-[#1D4ED8]">{m.pct}%</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className="h-full bg-[#1D4ED8] transition-all"
-                    style={{ width: `${m.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 text-slate-700">
+              <span>
+                {isVi ? 'Cập nhật:' : 'Updated:'}{' '}
+                <code className="font-mono">{countsUpdatedAt.slice(0, 19).replace('T', ' ')}Z</code>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                {isVi ? 'Đã xác thực:' : 'Verified:'} <strong>{verifiedSuppliersCount}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                {isVi ? 'Nhóm thí điểm:' : 'Pilot cohort:'} <strong>{cohortSuppliers.length}</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCohortOnly(false)}
+                className={`px-2 py-1 rounded-md font-semibold border ${
+                  !cohortOnly ? 'bg-[#0F294A] text-white border-[#0F294A]' : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                {isVi ? 'Tất cả bản ghi' : 'All Records'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCohortOnly(true)}
+                className={`px-2 py-1 rounded-md font-semibold border ${
+                  cohortOnly ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]' : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                {isVi ? 'Chỉ Pilot Cohort' : 'Pilot Cohort Only'}
+              </button>
+            </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {progressRows.map((m) => {
+              const srcMeta = SOURCE_LABELS[m.source];
+              return (
+                <div key={m.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[11px] font-semibold text-slate-600 leading-snug">
+                      {isVi ? m.labelVi : m.labelEn}
+                    </div>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-base font-bold font-mono-num text-[#0F294A]">
+                      {m.availability === 'available' && m.actual !== null
+                        ? `${m.actual} / ${m.target}`
+                        : `${isVi ? 'Chưa khả dụng' : 'Unavailable'}`}
+                    </span>
+                    <span className="text-[10px] font-semibold text-[#1D4ED8]">
+                      {m.pct !== null ? `${m.pct}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        m.availability === 'available' ? 'bg-[#1D4ED8]' : 'bg-slate-300'
+                      }`}
+                      style={{ width: `${m.pct ?? 0}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${srcMeta.cls}`}>
+                      {isVi ? srcMeta.vi : srcMeta.en}
+                    </span>
+                    {m.note && (
+                      <span className="text-[10px] text-slate-500 truncate max-w-full" title={m.note}>
+                        {m.note}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold text-amber-950 inline-flex items-center gap-1.5">
-                <Coffee className="w-4 h-4 text-amber-700" />
+                <Coffee className="w-4 h-4 text-amber-700 shrink-0" />
                 {ROAR_COFFEE_PILOT_TEMPLATE.companyName}
               </div>
               <DataProvenanceBadge provenance="sandbox" lang={lang} compact />
@@ -195,20 +453,36 @@ export function MarketPilotCenter({
             <p className="text-[11px] text-amber-900">
               {isVi ? ROAR_COFFEE_PILOT_TEMPLATE.noteVi : ROAR_COFFEE_PILOT_TEMPLATE.noteEn}
             </p>
-            <ul className="grid grid-cols-1 md:grid-cols-2 gap-1 text-[11px] text-amber-950">
-              {ROAR_COFFEE_PILOT_TEMPLATE.requiredRealDataFields.map((f) => (
-                <li key={f} className="flex items-start gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
-                  <span>{f}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+              <div className="space-y-1 text-amber-950">
+                <div className="font-bold">
+                  {isVi ? 'Dữ liệu thực bắt buộc trước khi xác thực:' : 'Required Authorized Evidence:'}
+                </div>
+                {ROAR_COFFEE_PILOT_TEMPLATE.requiredRealDataFields.map((f) => (
+                  <div key={f} className="flex items-start gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                    <span>{f}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1 text-rose-950">
+                <div className="font-bold">
+                  {isVi ? 'Giới hạn chống giả định:' : 'Blocked Unverified Assumptions:'}
+                </div>
+                {ROAR_COFFEE_PILOT_TEMPLATE.unverifiedAssumptionsBlocked.map((f) => (
+                  <div key={f} className="flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-700 shrink-0 mt-0.5" />
+                    <span>{f}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {activeView === 'lifecycle' && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto min-w-0 max-w-full">
           <table className="w-full text-[11px] border-collapse min-w-[600px]">
             <thead>
               <tr className="border-b border-slate-200 text-left text-slate-500">
@@ -252,15 +526,15 @@ export function MarketPilotCenter({
                 item.safe ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50 border-amber-200'
               }`}
             >
-              <span className="font-semibold text-[#0F294A] inline-flex items-center gap-1.5">
+              <span className="font-semibold text-[#0F294A] inline-flex items-center gap-1.5 min-w-0">
                 {item.safe ? (
-                  <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                  <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 ) : (
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                 )}
-                {item.label}
+                <span className="truncate">{item.label}</span>
               </span>
-              <code className="font-mono font-bold text-[#0F294A]">{item.value}</code>
+              <code className="font-mono font-bold text-[#0F294A] shrink-0">{item.value}</code>
             </div>
           ))}
         </div>
@@ -277,24 +551,26 @@ export function MarketPilotCenter({
             {adapters.map((a) => (
               <div key={a.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#0F294A] inline-flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5 text-[#0284C7]" />
-                    {a.displayName}
+                  <span className="font-bold text-[#0F294A] inline-flex items-center gap-1.5 min-w-0">
+                    <Activity className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                    <span className="truncate">{a.displayName}</span>
                   </span>
-                  <span className="text-[10px] font-mono text-slate-500">retry:{a.retryPolicy.maxRetries}</span>
+                  <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                    sandbox · retry:{a.retryPolicy.maxRetries}
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">{isVi ? a.scopeSummaryVi : a.scopeSummaryEn}</div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       const h = a.checkHealth();
-                      setHealthMsg(h.detail);
+                      setHealthMsg(`[SANDBOX HEALTH ONLY — liveSyncEnabled: ${a.liveSyncEnabled}] ${h.detail}`);
                     }}
                     className="flex-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg hover:border-[#1D4ED8]"
                   >
                     <RefreshCw className="w-3 h-3 inline mr-1" />
-                    {isVi ? 'Kiểm sức khỏe' : 'Health'}
+                    {isVi ? 'Sức khỏe Sandbox' : 'Sandbox Health'}
                   </button>
                   <button
                     type="button"
@@ -318,7 +594,7 @@ export function MarketPilotCenter({
                 {isVi ? `Nhật ký đồng bộ Sandbox (${syncHistory.length})` : `Sandbox Event Audit (${syncHistory.length})`}
               </div>
               {syncHistory.slice(0, 5).map((ev) => (
-                <div key={ev.idempotencyKey} className="font-mono text-slate-600">
+                <div key={ev.idempotencyKey} className="font-mono text-slate-600 break-all">
                   {ev.timestampIso.slice(11, 19)} · {ev.adapterId} · {ev.externalRefId}
                 </div>
               ))}
@@ -329,7 +605,28 @@ export function MarketPilotCenter({
 
       {activeView === 'feedback' && (
         <div className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isSignedIn
+                ? isVi
+                  ? 'Đã kết nối Firestore (/pilot_feedback) — phân quyền theo người gửi & Admin.'
+                  : 'Connected to Firestore (/pilot_feedback) — tenant-isolated to reporter & Admin.'
+                : isVi
+                  ? 'Chế độ xem trước: đăng nhập để lưu phản hồi bền vững lên Firestore.'
+                  : 'Preview mode: sign in to persist feedback records to Firestore.'}
+            </span>
+            {isSignedIn && (
+              <button
+                type="button"
+                onClick={() => void refreshFeedback()}
+                className="font-semibold text-[#1D4ED8] hover:underline"
+              >
+                {isVi ? 'Tải lại' : 'Reload'}
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <select
               value={fbCategory}
               onChange={(e) => setFbCategory(e.target.value as PilotFeedbackEntry['category'])}
@@ -349,12 +646,20 @@ export function MarketPilotCenter({
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
+              <option value="critical">Critical</option>
             </select>
             <input
               type="text"
               value={fbModule}
               onChange={(e) => setFbModule(e.target.value)}
-              placeholder="Module..."
+              placeholder="Affected module..."
+              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+            />
+            <input
+              type="url"
+              value={fbAttachmentUrl}
+              onChange={(e) => setFbAttachmentUrl(e.target.value)}
+              placeholder="Optional HTTPS screenshot URL"
               className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
             />
           </div>
@@ -370,11 +675,13 @@ export function MarketPilotCenter({
             className="w-full p-2.5 border border-slate-300 rounded-lg bg-white"
           />
           {fbError && <div className="text-rose-700 font-medium">{fbError}</div>}
+          {fbNotice && <div className="text-emerald-800 font-medium">{fbNotice}</div>}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={handleSubmitFeedback}
-              className="px-3 py-1.5 font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1E3A5F] inline-flex items-center gap-1.5"
+              disabled={fbBusy}
+              onClick={() => void handleSubmitFeedback()}
+              className="px-3 py-1.5 font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1E3A5F] inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
               {isVi ? 'Ghi nhận phản hồi' : 'Record Feedback'}
@@ -391,16 +698,60 @@ export function MarketPilotCenter({
             )}
           </div>
           {feedbackList.length > 0 && (
-            <div className="space-y-1.5">
-              {feedbackList.map((f) => (
-                <div key={f.id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-[#0F294A]">[{f.category}/{f.severity}] {f.module}:</span>{' '}
-                    <span className="text-slate-700">{f.summary}</span>
+            <div className="space-y-2">
+              {feedbackList.map((f) => {
+                const allowedNext = PILOT_FEEDBACK_TRANSITIONS[f.status] || [];
+                return (
+                  <div key={f.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-[#0F294A]">
+                          [{f.category}/{f.severity}] {f.module}:
+                        </span>{' '}
+                        <span className="text-slate-700 break-words">{f.summary}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${FEEDBACK_STATUS_CLS[f.status]}`}>
+                          {f.status}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {f.persisted ? 'saved' : 'draft'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-slate-500 flex flex-wrap gap-3">
+                      <span className="font-mono">{f.id}</span>
+                      <span>org: {f.orgId}</span>
+                      <span>audit: {f.auditHistory.length} event(s)</span>
+                      {f.resolution && <span className="text-emerald-800">resolution: {f.resolution}</span>}
+                    </div>
+                    {isAdmin && f.persisted && allowedNext.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200">
+                        <input
+                          type="text"
+                          value={resolutionDrafts[f.id] || ''}
+                          onChange={(e) =>
+                            setResolutionDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))
+                          }
+                          placeholder={isVi ? 'Ghi chú xử lý / giải pháp...' : 'Operator note / resolution...'}
+                          className="flex-1 min-w-[160px] px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-white"
+                        />
+                        {allowedNext.map((next) => (
+                          <button
+                            key={next}
+                            type="button"
+                            disabled={fbBusy}
+                            onClick={() => void handleTransitionStatus(f, next)}
+                            className="px-2 py-1 text-[10px] font-semibold rounded-md bg-white border border-slate-300 hover:border-[#1D4ED8] hover:text-[#1D4ED8] disabled:opacity-50"
+                          >
+                            → {next}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <span className="font-mono text-[10px] text-slate-500">{f.id}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

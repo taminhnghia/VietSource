@@ -2692,5 +2692,72 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // =========================================================================
+    // 31. /pilot_feedback/{feedbackId} — Pilot Feedback & Support Center (V5.9)
+    // =========================================================================
+    function isValidPilotFeedback(data) {
+      return data.keys().hasAll([
+          'id', 'orgId', 'reporterUid', 'category', 'severity',
+          'affectedModule', 'description', 'attachmentUrl', 'status',
+          'assignedOperatorUid', 'resolution', 'auditHistory',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orgId', 'reporterUid', 'category', 'severity',
+          'affectedModule', 'description', 'attachmentUrl', 'status',
+          'assignedOperatorUid', 'resolution', 'auditHistory',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.orgId)
+        && isValidId(data.reporterUid)
+        && data.category in ['bug', 'ux', 'data_quality', 'workflow', 'security']
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.affectedModule is string && data.affectedModule.size() >= 1 && data.affectedModule.size() <= 80
+        && data.description is string && data.description.size() >= 8 && data.description.size() <= 1000
+        && data.attachmentUrl is string && data.attachmentUrl.size() <= 500
+        && (data.attachmentUrl == '' || data.attachmentUrl.matches('^https://.*'))
+        && data.status in ['submitted', 'reviewed', 'assigned', 'in_progress', 'resolved', 'closed']
+        && data.assignedOperatorUid is string && data.assignedOperatorUid.size() <= 64
+        && data.resolution is string && data.resolution.size() <= 800
+        && data.auditHistory is list && data.auditHistory.size() >= 1 && data.auditHistory.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /pilot_feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (
+        resource.data.reporterUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.reporterUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidPilotFeedback(incoming())
+        && incoming().id == feedbackId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().assignedOperatorUid == ''
+        && incoming().resolution == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidPilotFeedback(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().orgId == existing().orgId
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'assignedOperatorUid', 'resolution', 'auditHistory', 'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }

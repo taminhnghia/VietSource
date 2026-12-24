@@ -157,14 +157,14 @@ export function B2BMarketplaceView({
               <button
                 type="button"
                 onClick={onOpenRfq}
-                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white vs-btn-royal rounded-xl whitespace-nowrap shadow-xs"
+                className="flex-1 sm:flex-none min-w-0 px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white vs-btn-royal rounded-xl text-center shadow-xs"
               >
                 {t.heroCtaPrimary}
               </button>
               <button
                 type="button"
                 onClick={onOpenWorkspace}
-                className="flex-1 sm:flex-none px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 hover:border-[#93C5FD] transition-all whitespace-nowrap"
+                className="flex-1 sm:flex-none min-w-0 px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 hover:border-[#93C5FD] transition-all text-center"
               >
                 {t.heroCtaSecondary}
               </button>
@@ -494,8 +494,8 @@ export function B2BMarketplaceView({
 
       {/* Section 2: Category Filters & Featured Vietnam Export Wholesale Catalog */}
       <section className="space-y-4 sm:space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 min-w-0 max-w-full flex-1">
             <button
               type="button"
               onClick={() => onCategoryChange('all')}
@@ -663,11 +663,11 @@ export function B2BMarketplaceView({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 min-w-0">
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
-                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-lg transition-colors whitespace-nowrap"
+                          className="flex-1 min-w-[110px] inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-lg transition-colors whitespace-nowrap"
                         >
                           {t.viewDetails}
                           <ArrowUpRight className="w-3.5 h-3.5" />

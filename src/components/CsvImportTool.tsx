@@ -14,6 +14,7 @@ import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import {
   assertImportBatchOwner,
+  canSafelyRollbackBatch,
   createImportSnapshot,
   generateProductCsvTemplate,
   previewProductCsvImport,
@@ -108,7 +109,12 @@ export function CsvImportTool({ lang, existingSkus = [], orgId = 'demo_org_01' }
           updatedAt: serverTimestamp(),
         });
       }
-      const snap = createImportSnapshot(batchId, importedRows, preview.validRows.length);
+      const snap = createImportSnapshot(
+        batchId,
+        importedRows,
+        preview.validRows.length,
+        preview.validRows.map((r) => r.sku),
+      );
       setSnapshots((prev) => [snap, ...prev.slice(0, 4)]);
       setBatchHistory((prev) => [record, ...prev.slice(0, 9)]);
       setImportedRows((prev) => [...preview.validRows, ...prev]);
@@ -137,6 +143,19 @@ export function CsvImportTool({ lang, existingSkus = [], orgId = 'demo_org_01' }
           : 'Cross-tenant rollback denied.',
       );
       return;
+    }
+    if (record) {
+      const check = canSafelyRollbackBatch(record, latest.importedSkus, []);
+      if (!check.allowed) {
+        setErrorMsg(
+          check.conflictingSkus.length > 0
+            ? `Rollback blocked to protect subsequently edited SKUs: ${check.conflictingSkus.join(', ')}`
+            : isVi
+              ? 'Lô nhập này đã được hoàn tác trước đó.'
+              : 'This batch was already rolled back.',
+        );
+        return;
+      }
     }
 
     setBusy(true);

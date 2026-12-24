@@ -267,7 +267,7 @@ export function RetailMallView({
       </section>
 
       {/* Channel Sub-Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl overflow-x-auto max-w-full shadow-xs">
+      <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl overflow-x-auto min-w-0 w-full max-w-full shadow-xs">
         <button
           type="button"
           onClick={() => setSubTab('direct')}
@@ -327,7 +327,7 @@ export function RetailMallView({
       {/* SUB-TAB 1: DIRECT RETAIL — AliExpress/Temu 2-col Mobile Grid + Full Detail Page */}
       {subTab === 'direct' && (
         <>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 min-w-0 max-w-full">
             <button
               type="button"
               onClick={() => onCategoryChange('all')}

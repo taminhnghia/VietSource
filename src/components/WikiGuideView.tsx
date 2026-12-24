@@ -519,7 +519,7 @@ export function WikiGuideView({ lang, onJumpToFeature }: WikiGuideViewProps) {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 min-w-0 max-w-full">
             {roleTabs.map((tab) => {
               const active = role === tab.id;
               return (

@@ -2967,6 +2967,8 @@ export function WorkspaceConsole({
               users={allUsers}
               rfqsCount={myRfqs.length}
               currentUid={user.uid}
+              isAdmin={isAdmin}
+              orgId={profile?.supplierId || 'admin_ops'}
             />
           </div>
         )}

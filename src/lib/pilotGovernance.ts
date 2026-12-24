@@ -2,8 +2,10 @@
  * VietSource Global — Business Acceptance Lifecycle, Market Pilot Governance & Feedback Engine (V5.8–V5.9)
  *
  * PROVENANCE GUARANTEE:
- * Pilot targets are explicit GOALS, never presented as live platform statistics.
- * Actual persisted metrics come strictly from Firestore collections.
+ * - Pilot targets are explicit GOALS, never presented as live platform statistics.
+ * - Unavailable metrics return actual: null with availability: 'unavailable' (NEVER 0).
+ * - Demo, estimated, sandbox, cohort, and real persisted counts are tagged separately.
+ * - ROAR Coffee pilot template never assumes unverified farms, factories, or certifications.
  */
 
 export interface BusinessLifecycleGate {
@@ -38,15 +40,35 @@ export const BUSINESS_LIFECYCLE_GATES: BusinessLifecycleGate[] = [
   { step: 19, key: 'repeat_order', vi: 'Đặt hàng lặp lại', en: 'Repeat Order', primaryModule: 'EnterpriseCenter / SmartTradeRoom', authorizedActors: 'Buyer / Procurement Lead', securityInvariant: 'new idempotencyKey required; never overwrites prior room' },
 ];
 
+export type PilotMetricSource =
+  | 'firestore_live'
+  | 'firestore_aggregate'
+  | 'pilot_cohort'
+  | 'sandbox_persisted'
+  | 'demo_data'
+  | 'estimated'
+  | 'unavailable';
+
+export interface PilotMetricValue {
+  count: number | null;
+  source: PilotMetricSource;
+  note?: string;
+}
+
 export interface PilotMetricComparison {
   id: string;
   labelVi: string;
   labelEn: string;
   target: number;
-  actual: number;
+  actual: number | null;
+  availability: 'available' | 'unavailable';
   unit: string;
-  pct: number;
+  pct: number | null;
+  source: PilotMetricSource;
+  /** True ONLY when backed by real Firestore live or aggregate query. */
   isLiveSource: boolean;
+  lastUpdatedIso: string;
+  note?: string;
 }
 
 export const PILOT_TARGET_GOALS = {
@@ -60,34 +82,75 @@ export const PILOT_TARGET_GOALS = {
   sandboxWorkflows: 10,
 } as const;
 
-export function buildPilotProgressSnapshot(actuals: {
-  suppliersCount: number;
-  manufacturersCount: number;
-  buyersCount: number;
-  serviceProvidersCount: number;
-  sourcingPartnersCount: number;
-  productsCount: number;
-  rfqsCount: number;
-  completedSandboxWorkflows: number;
-}): PilotMetricComparison[] {
+export interface PilotActualsInput {
+  suppliersCount: number | PilotMetricValue;
+  manufacturersCount: number | PilotMetricValue;
+  buyersCount: number | PilotMetricValue;
+  serviceProvidersCount: number | PilotMetricValue | null;
+  sourcingPartnersCount: number | PilotMetricValue | null;
+  productsCount: number | PilotMetricValue;
+  rfqsCount: number | PilotMetricValue;
+  completedSandboxWorkflows: number | PilotMetricValue;
+  lastUpdatedIso?: string;
+  defaultSource?: PilotMetricSource;
+}
+
+function normalizeMetricValue(
+  input: number | PilotMetricValue | null | undefined,
+  fallbackSource: PilotMetricSource,
+): PilotMetricValue {
+  if (input === null || input === undefined) {
+    return { count: null, source: 'unavailable', note: 'Metric not loaded or unauthorized' };
+  }
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input) || input < 0) {
+      return { count: null, source: 'unavailable', note: 'Invalid metric value' };
+    }
+    return { count: Math.round(input), source: fallbackSource };
+  }
+  if (input.count === null || !Number.isFinite(input.count) || input.count < 0) {
+    return { count: null, source: 'unavailable', note: input.note || 'Metric unavailable' };
+  }
+  return { count: Math.round(input.count), source: input.source, note: input.note };
+}
+
+export function buildPilotProgressSnapshot(actuals: PilotActualsInput): PilotMetricComparison[] {
+  const updatedAt = actuals.lastUpdatedIso || new Date().toISOString();
+  const fallbackSource: PilotMetricSource = actuals.defaultSource || 'demo_data';
+
   const row = (
     id: string,
     labelVi: string,
     labelEn: string,
     target: number,
-    actual: number,
+    raw: number | PilotMetricValue | null | undefined,
     unit: string,
+    preferredFallback: PilotMetricSource = fallbackSource,
   ): PilotMetricComparison => {
-    const safeActual = Math.max(0, Math.round(Number(actual) || 0));
+    const val = normalizeMetricValue(raw, preferredFallback);
+    const available = val.count !== null && val.source !== 'unavailable';
+    const pct = available
+      ? Math.min(100, Math.round((val.count! / Math.max(1, target)) * 100))
+      : null;
+    const isLive =
+      available &&
+      (val.source === 'firestore_live' ||
+        val.source === 'firestore_aggregate' ||
+        val.source === 'pilot_cohort');
+
     return {
       id,
       labelVi,
       labelEn,
       target,
-      actual: safeActual,
+      actual: available ? val.count : null,
+      availability: available ? 'available' : 'unavailable',
       unit,
-      pct: Math.min(100, Math.round((safeActual / Math.max(1, target)) * 100)),
-      isLiveSource: true,
+      pct,
+      source: val.source,
+      isLiveSource: isLive,
+      lastUpdatedIso: updatedAt,
+      note: val.note,
     };
   };
 
@@ -95,11 +158,11 @@ export function buildPilotProgressSnapshot(actuals: {
     row('suppliers', 'Nhà cung cấp mời thí điểm (Target)', 'Invited Pilot Suppliers', PILOT_TARGET_GOALS.suppliers, actuals.suppliersCount, 'orgs'),
     row('manufacturers', 'Nhà máy / OEM-ODM (Target)', 'Manufacturers / OEM', PILOT_TARGET_GOALS.manufacturers, actuals.manufacturersCount, 'factories'),
     row('buyers', 'Doanh nghiệp mua hàng (Target)', 'Active Buyers', PILOT_TARGET_GOALS.buyers, actuals.buyersCount, 'accounts'),
-    row('services', 'Nhà cung cấp dịch vụ XNK (Target)', 'Trade Service Providers', PILOT_TARGET_GOALS.serviceProviders, actuals.serviceProvidersCount, 'providers'),
-    row('partners', 'Đại lý / Đối tác nguồn hàng (Target)', 'Sourcing Partners', PILOT_TARGET_GOALS.sourcingPartners, actuals.sourcingPartnersCount, 'partners'),
+    row('services', 'Nhà cung cấp dịch vụ XNK (Target)', 'Trade Service Providers', PILOT_TARGET_GOALS.serviceProviders, actuals.serviceProvidersCount, 'providers', 'unavailable'),
+    row('partners', 'Đại lý / Đối tác nguồn hàng (Target)', 'Sourcing Partners', PILOT_TARGET_GOALS.sourcingPartners, actuals.sourcingPartnersCount, 'partners', 'unavailable'),
     row('products', 'Sản phẩm thực niêm yết (Target)', 'Real Product Listings', PILOT_TARGET_GOALS.realProducts, actuals.productsCount, 'SKUs'),
     row('rfqs', 'Yêu cầu báo giá RFQ (Target)', 'RFQs Submitted', PILOT_TARGET_GOALS.rfqs, actuals.rfqsCount, 'RFQs'),
-    row('workflows', 'Luồng giao dịch Sandbox hoàn tất (Target)', 'Completed Sandbox Workflows', PILOT_TARGET_GOALS.sandboxWorkflows, actuals.completedSandboxWorkflows, 'flows'),
+    row('workflows', 'Luồng giao dịch Sandbox hoàn tất (Target)', 'Completed Sandbox Workflows', PILOT_TARGET_GOALS.sandboxWorkflows, actuals.completedSandboxWorkflows, 'flows', 'sandbox_persisted'),
   ];
 }
 
@@ -109,27 +172,92 @@ export const ROAR_COFFEE_PILOT_TEMPLATE = {
   industryCode: 'IND-02',
   verificationStatus: 'pending_verification' as const,
   provenance: 'sandbox' as const,
+  pilotCohort: true,
+  unverifiedAssumptionsBlocked: [
+    'Does NOT assume ROAR Coffee owns coffee farms or agricultural land.',
+    'Does NOT assume ROAR Coffee owns manufacturing/roasting factories.',
+    'Does NOT assume export certificates, EUDR dossiers, or regulatory approvals.',
+  ],
+  supportedPilotWorkflows: [
+    'Supplier onboarding draft',
+    'Product catalog & packaging variants',
+    'Wholesale pricing tiers & MOQ',
+    'RFQ responses & sample requests',
+    'Quotations, domestic B2B orders & export quotation prep',
+    'Sandbox trade workflows (live payments disabled)',
+  ],
   requiredRealDataFields: [
-    'Business registration license number (ERC/GPKD)',
-    'Roastery / farm origin GPS coordinates (for EUDR lot reference)',
-    'Authorized SKU list with HS codes (0901.11 / 0901.21) & MOQ',
-    'Valid food safety certificates (expiry dates verified by Admin)',
-    'FOB port (Cat Lai / Quy Nhon) & sample lead time',
+    'Business registration license number (ERC/GPKD) verified by Admin',
+    'Authorized SKU list with HS codes (0901.11 / 0901.21), MOQ & packaging variants',
+    'Wholesale pricing tiers (domestic VND / export FOB USD reference)',
+    'Origin & supplier relationship evidence (owned vs sourced — never assumed)',
+    'Food safety / export certificates ONLY if issued & verified (expiry checked)',
+    'Port dispatch preference & sample lead time',
   ],
   noteVi:
-    'Mẫu chuẩn bị sẵn cho ROAR Coffee — chỉ hiển thị nhãn "Đã xác thực" sau khi Admin duyệt hồ sơ gốc thật.',
+    'Mẫu thí điểm tùy chọn cho ROAR Coffee — tuyệt đối không giả định sở hữu nông trại, nhà máy hay chứng chỉ xuất khẩu khi chưa có hồ sơ gốc được Admin duyệt.',
   noteEn:
-    'Prepared pilot template for ROAR Coffee — Verified badge is granted only after Admin reviews authorized real documents.',
+    'Optional pilot template for ROAR Coffee — never assumes farm ownership, manufacturing facilities, or export certifications without Admin-verified evidence.',
 };
+
+export type PilotFeedbackStatus =
+  | 'submitted'
+  | 'reviewed'
+  | 'assigned'
+  | 'in_progress'
+  | 'resolved'
+  | 'closed';
+
+export interface PilotFeedbackAuditEvent {
+  at: string;
+  actorUid: string;
+  action: string;
+  note: string;
+}
 
 export interface PilotFeedbackEntry {
   id: string;
+  orgId: string;
+  reporterUid: string;
   category: 'bug' | 'ux' | 'data_quality' | 'workflow' | 'security';
-  severity: 'low' | 'medium' | 'high';
+  severity: 'low' | 'medium' | 'high' | 'critical';
   module: string;
   summary: string;
+  attachmentUrl?: string;
+  status: PilotFeedbackStatus;
+  assignedOperatorUid?: string;
+  resolution?: string;
+  auditHistory: PilotFeedbackAuditEvent[];
   createdAtIso: string;
-  reporterUid: string;
+  updatedAtIso?: string;
+  persisted?: boolean;
+}
+
+export const PILOT_FEEDBACK_TRANSITIONS: Record<PilotFeedbackStatus, PilotFeedbackStatus[]> = {
+  submitted: ['reviewed', 'assigned', 'closed'],
+  reviewed: ['assigned', 'in_progress', 'resolved', 'closed'],
+  assigned: ['in_progress', 'resolved', 'closed'],
+  in_progress: ['resolved', 'closed'],
+  resolved: ['closed', 'in_progress'],
+  closed: [],
+};
+
+export function canTransitionFeedbackStatus(
+  from: PilotFeedbackStatus,
+  to: PilotFeedbackStatus,
+): boolean {
+  if (from === to) return false;
+  return PILOT_FEEDBACK_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+export function isSafeAttachmentUrl(raw?: string): boolean {
+  if (!raw || !raw.trim()) return true;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export function validatePilotFeedback(input: {
@@ -138,25 +266,51 @@ export function validatePilotFeedback(input: {
   module: string;
   summary: string;
   reporterUid: string;
+  orgId?: string;
+  attachmentUrl?: string;
 }): { ok: boolean; error?: string; entry?: PilotFeedbackEntry } {
-  const summary = input.summary.trim().replace(/[<>]/g, '').slice(0, 400);
+  const summary = input.summary.trim().replace(/[<>]/g, '').slice(0, 1000);
   const mod = input.module.trim().replace(/[<>]/g, '').slice(0, 80);
+  const safeOrg = (input.orgId || 'personal').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'personal';
+  const safeReporter =
+    input.reporterUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'anonymous';
+  const trimmedUrl = (input.attachmentUrl || '').trim();
+
   if (summary.length < 8) {
     return { ok: false, error: 'Please describe the issue or feedback in at least 8 characters.' };
   }
   if (!mod) {
     return { ok: false, error: 'Please select or enter the affected module.' };
   }
+  if (!isSafeAttachmentUrl(trimmedUrl)) {
+    return { ok: false, error: 'Attachment URL must use HTTPS.' };
+  }
+  const nowIso = new Date().toISOString();
   return {
     ok: true,
     entry: {
       id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      orgId: safeOrg,
+      reporterUid: safeReporter,
       category: input.category,
       severity: input.severity,
       module: mod,
       summary,
-      createdAtIso: new Date().toISOString(),
-      reporterUid: input.reporterUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'anonymous',
+      attachmentUrl: trimmedUrl || '',
+      status: 'submitted',
+      assignedOperatorUid: '',
+      resolution: '',
+      auditHistory: [
+        {
+          at: nowIso,
+          actorUid: safeReporter,
+          action: 'submitted',
+          note: `Reported ${input.category}/${input.severity} on ${mod}`,
+        },
+      ],
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+      persisted: false,
     },
   };
 }

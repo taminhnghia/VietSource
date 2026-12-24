@@ -278,7 +278,7 @@ export function GlobalSearchBar({
   const hasQuery = query.trim().length > 0;
 
   return (
-    <div ref={containerRef} className="relative flex-1 min-w-[240px] sm:min-w-[300px] max-w-xl">
+    <div ref={containerRef} className="relative w-full min-w-0 sm:flex-1 sm:min-w-[260px] max-w-xl">
       <div className="relative flex items-center">
         <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
         <input

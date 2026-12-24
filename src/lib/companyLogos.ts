@@ -394,7 +394,10 @@ export function resolveCompanyBrand(supplierId: string, companyName: string): Co
   };
 }
 
-export function getCompanyLogoUrl(domain: string): string {
-  if (!domain) return '';
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+export function getCompanyLogoUrl(_domain: string): string {
+  // Zero-network local corporate monogram fallback prevents third-party favicon
+  // HTTP 404 errors (e.g. Google s2/favicons misses for .vn domains) and keeps
+  // offline PWA rendering deterministic. Verified local logo assets can be
+  // wired explicitly here once stored under /public or /src/assets.
+  return '';
 }

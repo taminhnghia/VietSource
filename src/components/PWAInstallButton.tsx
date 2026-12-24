@@ -10,9 +10,13 @@ export function PWAInstallButton({ lang }: { lang: LangCode }) {
 
   if (isInstalled) {
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg whitespace-nowrap">
+      <span
+        aria-label={isVi ? 'Đã cài ứng dụng' : 'App Installed'}
+        title={isVi ? 'Đã cài ứng dụng' : 'App Installed'}
+        className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg whitespace-nowrap shrink-0"
+      >
         <Check className="w-3.5 h-3.5" />
-        {isVi ? 'Đã cài ứng dụng' : 'App Installed'}
+        <span className="hidden sm:inline">{isVi ? 'Đã cài ứng dụng' : 'App Installed'}</span>
       </span>
     );
   }
@@ -21,6 +25,8 @@ export function PWAInstallButton({ lang }: { lang: LangCode }) {
     <>
       <button
         type="button"
+        aria-label={isVi ? 'Cài ứng dụng VietSource' : 'Install VietSource App'}
+        title={isVi ? 'Cài ứng dụng VietSource' : 'Install VietSource App'}
         onClick={() => {
           if (canInstall) {
             promptInstall();
@@ -28,10 +34,10 @@ export function PWAInstallButton({ lang }: { lang: LangCode }) {
             setShowGuide(true);
           }
         }}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
       >
         {canInstall ? <Download className="w-3.5 h-3.5 text-[#C2410C]" /> : <Smartphone className="w-3.5 h-3.5 text-[#C2410C]" />}
-        {isVi ? 'Cài ứng dụng' : 'Install App'}
+        <span className="hidden sm:inline">{isVi ? 'Cài ứng dụng' : 'Install App'}</span>
       </button>
 
       {showGuide && (

@@ -1305,7 +1305,7 @@ export function SuppliersDirectoryView({
         </section>
 
         {/* Full-Width Horizontal Trade Connection Hub Switcher */}
-        <div className="flex items-center gap-1 p-1.5 bg-white border border-slate-200 rounded-2xl overflow-x-auto max-w-full shadow-xs">
+        <div className="flex items-center gap-1 p-1.5 bg-white border border-slate-200 rounded-2xl overflow-x-auto min-w-0 w-full max-w-full shadow-xs">
           <button
             type="button"
             onClick={() => setSubTab('directory')}

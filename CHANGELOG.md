@@ -1,5 +1,15 @@
 # Changelog — VietSource Global
 
+## [4.8.0] (`v5.9.0-rc.1`) — 2026-12-24 (Mega Prompt 06: Final Stabilization & Pilot Readiness)
+
+### Fixed & Hardened
+- **Responsive Overflow (`98px` desktop / `99px` mobile):** Enabled `flex-wrap` and `min-w-0` across the utility toolbar (`src/App.tsx`), `GlobalSearchBar.tsx`, `B2BMarketplaceView.tsx` (hero CTAs, category strip, product card buttons), `SuppliersDirectoryView.tsx`, `RetailMallView.tsx`, `WikiGuideView.tsx`; collapsed `PWAInstallButton.tsx` to icon-only on `<sm`; made `MatchNotificationBell.tsx` popover viewport-bounded on mobile. Zero global `overflow-x: hidden`.
+- **Static Assets & HTTP 404 Elimination:** Disabled external `google.com/s2/favicons` lookups in `src/lib/companyLogos.ts` (zero-network local corporate monograms); added valid `public/favicon.ico` (verified HTTP `200 image/x-icon`); updated `vercel.json` rewrite exclusions (`src/assets/`, `favicon.ico`, `registerSW.js`, `workbox-*.js`); added `scripts/verify-assets.mjs` (`bun run verify:assets`, **35/35** source + `dist/` verified) and CI step.
+- **Market Pilot Data Integrity & Persisted Feedback:** Removed hardcoded `serviceProvidersCount: 0` / `sourcingPartnersCount: 0` and always-true `isLiveSource`; wired live Firestore `getCountFromServer` aggregates with explicit `Unavailable` status, source tags, UTC freshness timestamp, and **Pilot Cohort Only** toggle. Added **`/pilot_feedback/{feedbackId}`** (31st secured Firestore collection, deployed live) with full lifecycle (`submitted → reviewed → assigned → in_progress → resolved → closed`), HTTPS-only attachment URLs, reporter/admin isolation, bounded `auditHistory`, and `allow delete: if false`.
+- **ROAR Coffee Pilot & CSV Rollback Safety:** Hardened `ROAR_COFFEE_PILOT_TEMPLATE` to block unverified farm/factory/cert assumptions; added `canSafelyRollbackBatch()` in `src/lib/csvImporter.ts` and `CsvImportTool.tsx` to prevent double rollback or silent overwrite of subsequently edited SKUs.
+- **Tests & CI:** Added `tests/unit/megaPrompt06.test.ts` (**41/41 unit tests passing, 196 assertions**), expanded `firestore.rules.test.ts` to **46 scenarios** (#44–#46 for `/pilot_feedback`), and instrumented `tests/e2e/vietsource-smoke.spec.ts` to report offending DOM elements, bounding rects, and exact HTTP `>=400` URLs; always upload Playwright artifacts in CI.
+- **Docs:** Added `docs/RESPONSIVE_AUDIT.md`, `docs/PILOT_DATA_GOVERNANCE.md`, `docs/KNOWN_ISSUES.md`, and `docs/RELEASE_ACCEPTANCE_CHECKLIST.md`; synced `README.md`, `docs/TEST_RESULTS.md`, `docs/SECURITY_TEST_MATRIX.md`, `docs/PRODUCTION_READINESS.md`, and `docs/FEATURE_MATRIX.md`.
+
 ## [4.8.0] (`v5.9.0-rc.1`) — 2026-12-23 (Mega Prompt 05: V5.8–V5.9)
 ### Added
 - **Business Acceptance & Market Pilot Mode:** Added `src/lib/pilotGovernance.ts` (19-stage `BUSINESS_LIFECYCLE_GATES`, `PILOT_TARGET_GOALS` separated from live Firestore counts, `ROAR_COFFEE_PILOT_TEMPLATE`, sanitized `validatePilotFeedback`) and `src/components/MarketPilotCenter.tsx` wired into `WorkspaceConsole.tsx` Admin Control Center.

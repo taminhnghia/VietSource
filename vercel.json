@@ -1,7 +1,7 @@
 {
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/((?!assets/|api/|robots\\.txt|sitemap\\.xml|favicon-32x32\\.png|icon\\.svg|apple-touch-icon\\.png|og-thumbnail\\.jpg|pwa-.*\\.png|vietsource-.*|sw\\.js|manifest\\.webmanifest).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|src/assets/|api/|robots\\.txt|sitemap\\.xml|favicon\\.ico|favicon-32x32\\.png|icon\\.svg|apple-touch-icon\\.png|og-thumbnail\\.jpg|pwa-.*\\.png|vietsource-.*|sw\\.js|registerSW\\.js|workbox-.*\\.js|manifest\\.webmanifest).*)", "destination": "/index.html" }
   ],
   "functions": {
     "api/**/*.ts": {
@@ -31,7 +31,19 @@
       ]
     },
     {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/src/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]

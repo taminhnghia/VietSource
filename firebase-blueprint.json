@@ -783,6 +783,9 @@
     },
     "/import_batches/{batchId}": {
       "description": "Tenant-isolated CSV import audit history with data quality metrics and append-only rollback status (delete blocked)."
+    },
+    "/pilot_feedback/{feedbackId}": {
+      "description": "Persisted pilot feedback & issue triage records with reporter/admin isolation, HTTPS-only attachment URLs, lifecycle status transitions, operator assignment, resolution notes, and bounded auditHistory (delete blocked)."
     }
   }
 }

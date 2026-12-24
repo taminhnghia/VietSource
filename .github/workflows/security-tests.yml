@@ -30,6 +30,8 @@ jobs:
         run: bun run test:unit
       - name: Production Vite build
         run: bun run build
+      - name: Verify static & built assets (zero missing 404 paths)
+        run: bun run verify:assets
 
   firestore-emulator-tests:
     name: Firebase Emulator Rules Unit Tests (JDK 25 / Node 22)
@@ -74,11 +76,11 @@ jobs:
           AI_ENABLED: 'false'
           PORT: '3000'
         run: bun run test:e2e
-      - name: Upload Playwright screenshots & traces on failure
-        if: failure()
+      - name: Upload Playwright reports, screenshots & traces
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-failure-artifacts
+          name: playwright-e2e-artifacts
           path: |
             playwright-report/
             test-results/

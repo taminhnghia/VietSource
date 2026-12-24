@@ -291,18 +291,44 @@ export interface ImportRollbackSnapshot<T> {
   batchId: string;
   previousState: T[];
   importedCount: number;
+  importedSkus: string[];
   createdAtIso: string;
 }
 
-export function createImportSnapshot<T>(
+export function createImportSnapshot<T extends { sku?: string }>(
   batchId: string,
   currentState: T[],
   importedCount: number,
+  importedSkus: string[] = [],
 ): ImportRollbackSnapshot<T> {
   return {
     batchId,
     previousState: [...currentState],
     importedCount,
+    importedSkus: importedSkus.map((s) => s.toLowerCase()),
     createdAtIso: new Date().toISOString(),
+  };
+}
+
+/**
+ * Protects against overwriting subsequent legitimate edits during CSV rollback.
+ * If any SKU touched outside this batch was edited after commit, rollback refuses
+ * and requires an operator-reviewed reconciliation instead of silent overwrite.
+ */
+export function canSafelyRollbackBatch(
+  batch: Pick<ImportBatchRecord, 'status'>,
+  snapshotSkus: string[],
+  subsequentlyEditedSkus: string[],
+): { allowed: boolean; conflictingSkus: string[] } {
+  if (batch.status === 'rolled_back') {
+    return { allowed: false, conflictingSkus: [] };
+  }
+  const snapSet = new Set(snapshotSkus.map((s) => s.toLowerCase()));
+  const conflicts = subsequentlyEditedSkus
+    .map((s) => s.toLowerCase())
+    .filter((sku) => snapSet.has(sku));
+  return {
+    allowed: conflicts.length === 0,
+    conflictingSkus: [...new Set(conflicts)],
   };
 }
