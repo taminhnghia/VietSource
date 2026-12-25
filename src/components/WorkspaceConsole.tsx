@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
@@ -78,17 +78,36 @@ import {
   updateSupplierStaff,
   updateUserRoleAsAdmin,
 } from '../services/tradeService';
-import { ProformaInvoiceModal } from './ProformaInvoiceModal';
-import { ExportDocsVaultModal } from './ExportDocsVaultModal';
-import { TradeChatDrawer } from './TradeChatDrawer';
-import { ExportAnalyticsPanel } from './ExportAnalyticsPanel';
-import { QuickStorefrontStudio } from './QuickStorefrontStudio';
 import { OrderProductionTimeline } from './OrderProductionTimeline';
-import { SupplierProSuite } from './SupplierProSuite';
-import { SmartTradeRoom } from './SmartTradeRoom';
-import { GrowthMonetizationPanel } from './GrowthMonetizationPanel';
-import { MarketPilotCenter } from './MarketPilotCenter';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS } from '../data/seedCatalog';
+
+const ProformaInvoiceModal = lazy(() =>
+  import('./ProformaInvoiceModal').then((m) => ({ default: m.ProformaInvoiceModal })),
+);
+const ExportDocsVaultModal = lazy(() =>
+  import('./ExportDocsVaultModal').then((m) => ({ default: m.ExportDocsVaultModal })),
+);
+const TradeChatDrawer = lazy(() =>
+  import('./TradeChatDrawer').then((m) => ({ default: m.TradeChatDrawer })),
+);
+const ExportAnalyticsPanel = lazy(() =>
+  import('./ExportAnalyticsPanel').then((m) => ({ default: m.ExportAnalyticsPanel })),
+);
+const QuickStorefrontStudio = lazy(() =>
+  import('./QuickStorefrontStudio').then((m) => ({ default: m.QuickStorefrontStudio })),
+);
+const SupplierProSuite = lazy(() =>
+  import('./SupplierProSuite').then((m) => ({ default: m.SupplierProSuite })),
+);
+const SmartTradeRoom = lazy(() =>
+  import('./SmartTradeRoom').then((m) => ({ default: m.SmartTradeRoom })),
+);
+const GrowthMonetizationPanel = lazy(() =>
+  import('./GrowthMonetizationPanel').then((m) => ({ default: m.GrowthMonetizationPanel })),
+);
+const MarketPilotCenter = lazy(() =>
+  import('./MarketPilotCenter').then((m) => ({ default: m.MarketPilotCenter })),
+);
 
 interface WorkspaceConsoleProps {
   lang: LangCode;
@@ -1509,29 +1528,31 @@ export function WorkspaceConsole({
             </div>
 
             {/* 5-in-1 Enterprise Storefront Builder, Plans & Duration, Visual Customizer, Product Showcase & Bulk CSV */}
-            <QuickStorefrontStudio
-              mySuppliers={mySuppliers}
-              myProducts={myProducts}
-              lang={lang}
-              currency={currency}
-              isAdmin={isAdmin}
-              onSuccess={async (msg) => {
-                setToast({ ok: true, text: msg });
-                await onRefreshAll();
-              }}
-            />
+            <Suspense fallback={<div className="p-4 text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">{isVi ? 'Đang tải công cụ gian hàng...' : 'Loading storefront studio...'}</div>}>
+              <QuickStorefrontStudio
+                mySuppliers={mySuppliers}
+                myProducts={myProducts}
+                lang={lang}
+                currency={currency}
+                isAdmin={isAdmin}
+                onSuccess={async (msg) => {
+                  setToast({ ok: true, text: msg });
+                  await onRefreshAll();
+                }}
+              />
 
-            {/* 8-in-1 Supplier Operations & Growth Suite */}
-            <SupplierProSuite
-              mySuppliers={mySuppliers}
-              myProducts={myProducts}
-              allSuppliers={allSuppliers}
-              allProducts={allProducts}
-              orders={mySupplierOrders.length > 0 ? mySupplierOrders : allOrders}
-              inquiries={mySupplierInquiries}
-              lang={lang}
-              currency={currency}
-            />
+              {/* 8-in-1 Supplier Operations & Growth Suite */}
+              <SupplierProSuite
+                mySuppliers={mySuppliers}
+                myProducts={myProducts}
+                allSuppliers={allSuppliers}
+                allProducts={allProducts}
+                orders={mySupplierOrders.length > 0 ? mySupplierOrders : allOrders}
+                inquiries={mySupplierInquiries}
+                lang={lang}
+                currency={currency}
+              />
+            </Suspense>
 
             {showNewSupplier && (
               <form
@@ -1662,12 +1683,14 @@ export function WorkspaceConsole({
             {mySuppliers.length > 0 && (
               <>
                 {/* Export Revenue & Financial Analytics Panel for Supplier */}
-                <ExportAnalyticsPanel
-                  orders={mySupplierOrders}
-                  title={isVi ? 'Biểu đồ Kim ngạch Xuất khẩu & Báo cáo Gian hàng' : 'Factory Export Revenue & Cashflow Analytics'}
-                  lang={lang}
-                  currency={currency}
-                />
+                <Suspense fallback={<div className="p-4 text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">{isVi ? 'Đang tải biểu đồ phân tích...' : 'Loading analytics...'}</div>}>
+                  <ExportAnalyticsPanel
+                    orders={mySupplierOrders}
+                    title={isVi ? 'Biểu đồ Kim ngạch Xuất khẩu & Báo cáo Gian hàng' : 'Factory Export Revenue & Cashflow Analytics'}
+                    lang={lang}
+                    currency={currency}
+                  />
+                </Suspense>
 
                 {/* My Company Storefronts */}
                 <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
@@ -2490,12 +2513,14 @@ export function WorkspaceConsole({
             </div>
 
             {/* Platform-wide Export Analytics & Financial Report Export */}
-            <ExportAnalyticsPanel
-              orders={allOrders}
-              title={isVi ? 'Phân tích Kim ngạch Toàn sàn & Báo cáo Tài chính' : 'Platform Export GMV & Financial Reports'}
-              lang={lang}
-              currency={currency}
-            />
+            <Suspense fallback={<div className="p-4 text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">{isVi ? 'Đang tải báo cáo toàn sàn...' : 'Loading platform analytics...'}</div>}>
+              <ExportAnalyticsPanel
+                orders={allOrders}
+                title={isVi ? 'Phân tích Kim ngạch Toàn sàn & Báo cáo Tài chính' : 'Platform Export GMV & Financial Reports'}
+                lang={lang}
+                currency={currency}
+              />
+            </Suspense>
 
             {/* Supplier Verification */}
             <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
@@ -2959,42 +2984,46 @@ export function WorkspaceConsole({
             </section>
 
             {/* V5.8–V5.9 Business Acceptance, Market Pilot & Control Center */}
-            <MarketPilotCenter
-              lang={lang}
-              suppliers={allSuppliers}
-              products={allProducts}
-              orders={allOrders}
-              users={allUsers}
-              rfqsCount={myRfqs.length}
-              currentUid={user.uid}
-              isAdmin={isAdmin}
-              orgId={profile?.supplierId || 'admin_ops'}
-            />
+            <Suspense fallback={<div className="p-4 text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">{isVi ? 'Đang tải trung tâm kiểm soát...' : 'Loading control center...'}</div>}>
+              <MarketPilotCenter
+                lang={lang}
+                suppliers={allSuppliers}
+                products={allProducts}
+                orders={allOrders}
+                users={allUsers}
+                rfqsCount={myRfqs.length}
+                currentUid={user.uid}
+                isAdmin={isAdmin}
+                orgId={profile?.supplierId || 'admin_ops'}
+              />
+            </Suspense>
           </div>
         )}
 
         {/* V4.4 Smart Trade Room (12-stage unified transaction workspace) */}
-        <SmartTradeRoom
-          orders={
-            activeTab === 'admin'
-              ? allOrders
-              : activeTab === 'supplier'
-                ? mySupplierOrders
-                : myBuyerOrders
-          }
-          lang={lang}
-          currency={currency}
-          roleView={activeTab}
-        />
+        <Suspense fallback={<div className="p-4 text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">{isVi ? 'Đang tải phòng giao dịch...' : 'Loading trade room...'}</div>}>
+          <SmartTradeRoom
+            orders={
+              activeTab === 'admin'
+                ? allOrders
+                : activeTab === 'supplier'
+                  ? mySupplierOrders
+                  : myBuyerOrders
+            }
+            lang={lang}
+            currency={currency}
+            roleView={activeTab}
+          />
 
-        {/* V4.4 Growth, Membership Plans & Ecosystem Integration Adapters */}
-        <GrowthMonetizationPanel
-          lang={lang}
-          suppliers={allSuppliers.length > 0 ? allSuppliers : mySuppliers}
-          products={allProducts.length > 0 ? allProducts : myProducts}
-          roleView={activeTab}
-          userId={user.uid}
-        />
+          {/* V4.4 Growth, Membership Plans & Ecosystem Integration Adapters */}
+          <GrowthMonetizationPanel
+            lang={lang}
+            suppliers={allSuppliers.length > 0 ? allSuppliers : mySuppliers}
+            products={allProducts.length > 0 ? allProducts : myProducts}
+            roleView={activeTab}
+            userId={user.uid}
+          />
+        </Suspense>
       </div>
 
       {/* Book Pre-Shipment QC Inspection Modal */}
@@ -3101,36 +3130,42 @@ export function WorkspaceConsole({
 
       {/* Proforma Invoice Modal */}
       {invoiceOrder && (
-        <ProformaInvoiceModal
-          order={invoiceOrder}
-          lang={lang}
-          currency={currency}
-          onClose={() => setInvoiceOrder(null)}
-        />
+        <Suspense fallback={null}>
+          <ProformaInvoiceModal
+            order={invoiceOrder}
+            lang={lang}
+            currency={currency}
+            onClose={() => setInvoiceOrder(null)}
+          />
+        </Suspense>
       )}
 
       {/* Automated Export Documents Vault Modal */}
       {exportDocsOrder && (
-        <ExportDocsVaultModal
-          order={exportDocsOrder}
-          lang={lang}
-          currency={currency}
-          onClose={() => setExportDocsOrder(null)}
-        />
+        <Suspense fallback={null}>
+          <ExportDocsVaultModal
+            order={exportDocsOrder}
+            lang={lang}
+            currency={currency}
+            onClose={() => setExportDocsOrder(null)}
+          />
+        </Suspense>
       )}
 
       {/* Live Trade Negotiation Chat Drawer */}
       {activeChatInquiry && (
-        <TradeChatDrawer
-          inquiry={activeChatInquiry}
-          lang={lang}
-          currency={currency}
-          onClose={() => setActiveChatInquiry(null)}
-          onOrderCreated={async (msg) => {
-            setToast({ ok: true, text: msg });
-            await onRefreshAll();
-          }}
-        />
+        <Suspense fallback={null}>
+          <TradeChatDrawer
+            inquiry={activeChatInquiry}
+            lang={lang}
+            currency={currency}
+            onClose={() => setActiveChatInquiry(null)}
+            onOrderCreated={async (msg) => {
+              setToast({ ok: true, text: msg });
+              await onRefreshAll();
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

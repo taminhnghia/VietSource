@@ -221,6 +221,17 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await clearEmulators();
   });
 
+  test.beforeEach(async ({ page }) => {
+    page.on('pageerror', (err) => {
+      console.error(`[E2E pageerror] ${err.message}`);
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        console.error(`[E2E console.error] ${msg.text()}`);
+      }
+    });
+  });
+
   test('1. Buyer signs in, creates & switches orgs, invites & revokes member, submits requisition, and reloads', async ({
     context,
     page,
@@ -231,12 +242,21 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
 
     buyerAccount = await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
 
-    // Verify user profile document persisted
-    const userDocs = await readFirestoreCollectionAdmin('users');
-    expect(userDocs.some((d) => d.name.endsWith(`/users/${buyerAccount.localId}`))).toBeTruthy();
+    // Wait for AuthContext async profile write (setUser fires before setDoc completes)
+    await expect
+      .poll(
+        async () => {
+          const docs = await readFirestoreCollectionAdmin('users');
+          return docs.some((d) => d.name.endsWith(`/users/${buyerAccount.localId}`));
+        },
+        { timeout: 15_000, message: 'User profile doc must persist in Firestore after popup login' },
+      )
+      .toBeTruthy();
 
-    // Open Enterprise OS tab -> lazy-loaded EnterpriseCenter
-    await page.getByRole('button', { name: /enterprise os/i }).click();
+    // Open Enterprise OS tab -> scroll horizontal switcher into view -> lazy EnterpriseCenter
+    const enterpriseTabBtn = page.getByRole('button', { name: /enterprise os/i });
+    await enterpriseTabBtn.scrollIntoViewIfNeeded();
+    await enterpriseTabBtn.click();
     await expect(page.getByPlaceholder('Organization name...')).toBeVisible({ timeout: 15_000 });
 
     // Create two persisted organizations and switch between them
@@ -264,7 +284,7 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await page.getByPlaceholder('member@company.com').fill('staff1@pilot.test');
     await page.getByRole('button', { name: 'Send Invite' }).click();
     await expect(page.getByText(/Saved invite for staff1@pilot\.test/i)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('staff1@pilot.test')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('staff1@pilot.test', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
     // Revoke the invited member through the real UI
     await page.getByRole('button', { name: 'Revoke' }).first().click();
@@ -298,7 +318,9 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     // Verify persistence across full browser reload
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'suppliers');
-    await page.getByRole('button', { name: /enterprise os/i }).click();
+    const enterpriseReloadBtn = page.getByRole('button', { name: /enterprise os/i });
+    await enterpriseReloadBtn.scrollIntoViewIfNeeded();
+    await enterpriseReloadBtn.click();
     await expect(page.locator('select[aria-label="Switch workspace"]')).toContainText(
       'Nordic Roasters GmbH',
       { timeout: 15_000 },
@@ -327,7 +349,9 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     );
 
     // Confirm foreign org is absent in UI (Enterprise OS -> EnterpriseCenter)
-    await page.getByRole('button', { name: /enterprise os/i }).click();
+    const supEnterpriseBtn = page.getByRole('button', { name: /enterprise os/i });
+    await supEnterpriseBtn.scrollIntoViewIfNeeded();
+    await supEnterpriseBtn.click();
     await expect(page.locator('select[aria-label="Switch workspace"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('select[aria-label="Switch workspace"]')).not.toContainText(
       'Nordic Roasters GmbH',
@@ -448,20 +472,24 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await expect(page.getByText(/Persisted feedback/i)).toBeVisible({ timeout: 10_000 });
 
     const noteInput = page.getByPlaceholder('Operator note / resolution...').first();
-    await noteInput.fill('Accepted during Super Mega Prompt 11 browser E2E.');
+    await noteInput.fill('Accepted during Super Mega Prompt 12 browser E2E.');
     await page.getByRole('button', { name: '→ reviewed' }).first().click();
-    await expect(page.getByText('reviewed').first()).toBeVisible({ timeout: 10_000 });
 
-    const fbDocs = await readFirestoreCollectionAdmin('pilot_feedback');
-    expect(
-      fbDocs.some(
-        (d) =>
-          String(d.fields?.status?.stringValue || '') === 'reviewed' &&
-          String(d.fields?.description?.stringValue || '').includes(
-            'Verified authenticated browser feedback flow',
-          ),
-      ),
-    ).toBeTruthy();
+    await expect
+      .poll(
+        async () => {
+          const fbDocs = await readFirestoreCollectionAdmin('pilot_feedback');
+          return fbDocs.some(
+            (d) =>
+              String(d.fields?.status?.stringValue || '') === 'reviewed' &&
+              String(d.fields?.description?.stringValue || '').includes(
+                'Verified authenticated browser feedback flow',
+              ),
+          );
+        },
+        { timeout: 15_000, message: 'pilot_feedback doc must transition to reviewed in Firestore' },
+      )
+      .toBeTruthy();
 
     await signOutFromWorkspace(page);
   });
@@ -475,13 +503,33 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await waitForAppReady(page, 'workspace');
 
     await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
-    await expect(page.getByText(/Smart Trade Room/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Smart Trade Room/i).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Sandbox/i).first()).toBeVisible();
 
     // Navigate to RFQ hub and confirm authenticated view renders cleanly
     await page.goto(`${BASE_URL}/?page=rfq&lang=en`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'rfq');
     await expect(page.getByText(/RFQ/i).first()).toBeVisible();
+
+    await signOutFromWorkspace(page);
+  });
+
+  test('6. Lazy-loaded Services, Partners, and Onboarding hubs render without errors when authenticated', async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(`${BASE_URL}/?page=suppliers&lang=en`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'suppliers');
+
+    await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
+
+    for (const tabRegex of [/^services$/i, /^partners$/i, /^onboarding$/i]) {
+      const btn = page.getByRole('button', { name: tabRegex }).first();
+      await btn.scrollIntoViewIfNeeded();
+      await btn.click();
+      await expect(page.locator('[data-app-ready="true"]')).toBeVisible({ timeout: 15_000 });
+    }
 
     await signOutFromWorkspace(page);
   });

@@ -49,35 +49,64 @@ import {
   saveSupplierToWatchlist,
   updateSupplierWatchlistItem,
 } from '../services/tradeService';
-import { VietnamLogisticsMap } from './VietnamLogisticsMap';
-import { TradeExpoHub } from './TradeExpoHub';
-import { VesselSchedulePanel } from './VesselSchedulePanel';
 import { computeFactoryTrustScorecard } from '../data/vesselSchedules';
 import {
   MEMBERSHIP_PLANS,
   STOREFRONT_TEMPLATES,
   STOREFRONT_THEMES,
-} from './QuickStorefrontStudio';
+} from '../data/storefrontPresets';
 import { matchesGlobalQuery } from '../lib/globalSearch';
 import { VietnamCategoryDirectory } from './VietnamCategoryDirectory';
-import { LclConsolidationHub } from './LclConsolidationHub';
-import { DigitalPassportHub } from './DigitalPassportHub';
-import { OemMockupStudio } from './OemMockupStudio';
-import { ContainerLoadOptimizer } from './ContainerLoadOptimizer';
-import { ComplianceVaultHub } from './ComplianceVaultHub';
 import { ExportReadinessCard } from './ExportReadinessCard';
 import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { resolveCompanyBrand } from '../lib/companyLogos';
-import { FactoryAuditMatrixHub } from './FactoryAuditMatrixHub';
-import { ExportDocsGeneratorHub } from './ExportDocsGeneratorHub';
 import { getSupplierTypeMeta, resolveSupplierType, SUPPLIER_TYPES } from '../lib/supplierTypes';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 import type { SupplierType } from '../types';
-import { ExportCollectionsHub } from './ExportCollectionsHub';
-import { TradeServicesMarketplace } from './TradeServicesMarketplace';
-import { BuyingOfficeHub } from './BuyingOfficeHub';
-import { OnboardingWizardHub } from './OnboardingWizardHub';
 import { EntryJourneysStrip, type JourneyKey } from './EntryJourneysStrip';
+
+const VietnamLogisticsMap = lazy(() =>
+  import('./VietnamLogisticsMap').then((m) => ({ default: m.VietnamLogisticsMap })),
+);
+const TradeExpoHub = lazy(() =>
+  import('./TradeExpoHub').then((m) => ({ default: m.TradeExpoHub })),
+);
+const VesselSchedulePanel = lazy(() =>
+  import('./VesselSchedulePanel').then((m) => ({ default: m.VesselSchedulePanel })),
+);
+const LclConsolidationHub = lazy(() =>
+  import('./LclConsolidationHub').then((m) => ({ default: m.LclConsolidationHub })),
+);
+const DigitalPassportHub = lazy(() =>
+  import('./DigitalPassportHub').then((m) => ({ default: m.DigitalPassportHub })),
+);
+const OemMockupStudio = lazy(() =>
+  import('./OemMockupStudio').then((m) => ({ default: m.OemMockupStudio })),
+);
+const ContainerLoadOptimizer = lazy(() =>
+  import('./ContainerLoadOptimizer').then((m) => ({ default: m.ContainerLoadOptimizer })),
+);
+const ComplianceVaultHub = lazy(() =>
+  import('./ComplianceVaultHub').then((m) => ({ default: m.ComplianceVaultHub })),
+);
+const FactoryAuditMatrixHub = lazy(() =>
+  import('./FactoryAuditMatrixHub').then((m) => ({ default: m.FactoryAuditMatrixHub })),
+);
+const ExportDocsGeneratorHub = lazy(() =>
+  import('./ExportDocsGeneratorHub').then((m) => ({ default: m.ExportDocsGeneratorHub })),
+);
+const ExportCollectionsHub = lazy(() =>
+  import('./ExportCollectionsHub').then((m) => ({ default: m.ExportCollectionsHub })),
+);
+const TradeServicesMarketplace = lazy(() =>
+  import('./TradeServicesMarketplace').then((m) => ({ default: m.TradeServicesMarketplace })),
+);
+const BuyingOfficeHub = lazy(() =>
+  import('./BuyingOfficeHub').then((m) => ({ default: m.BuyingOfficeHub })),
+);
+const OnboardingWizardHub = lazy(() =>
+  import('./OnboardingWizardHub').then((m) => ({ default: m.OnboardingWizardHub })),
+);
 
 const EnterpriseCenter = lazy(() =>
   import('./EnterpriseCenter').then((m) => ({ default: m.EnterpriseCenter })),
@@ -805,12 +834,20 @@ export function SuppliersDirectoryView({
 
         {/* Free OpenStreetMap / Vector Industrial Corridor for This Factory */}
         {showSec('logistics_map') && (
-          <VietnamLogisticsMap
-            suppliers={[activeSupplier]}
-            focusedSupplier={activeSupplier}
-            lang={lang}
-            currency={currency}
-          />
+          <Suspense
+            fallback={
+              <div className="p-6 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">
+                {isVi ? 'Đang tải bản đồ logistics...' : 'Loading logistics map...'}
+              </div>
+            }
+          >
+            <VietnamLogisticsMap
+              suppliers={[activeSupplier]}
+              focusedSupplier={activeSupplier}
+              lang={lang}
+              currency={currency}
+            />
+          </Suspense>
         )}
 
         {/* Deep Factory Audit Dossier & Verified Certificate Registry */}
@@ -1516,106 +1553,6 @@ export function SuppliersDirectoryView({
         </div>
       )}
 
-      {subTab === 'factory_matrix' && (
-        <FactoryAuditMatrixHub
-          suppliers={suppliers}
-          products={products}
-          lang={lang}
-          onSelectSupplier={(id) => onSelectSupplier(id)}
-        />
-      )}
-
-      {subTab === 'export_docs' && (
-        <ExportDocsGeneratorHub
-          suppliers={suppliers}
-          products={products}
-          lang={lang}
-          currency={currency}
-        />
-      )}
-
-      {subTab === 'oem_studio' && (
-        <OemMockupStudio
-          mySuppliers={mySuppliers}
-          lang={lang}
-          currency={currency}
-          onRfqCreated={onRefreshAll}
-        />
-      )}
-
-      {subTab === 'container_3d' && (
-        <ContainerLoadOptimizer
-          lang={lang}
-          currency={currency}
-          onJumpToLcl={() => setSubTab('lcl')}
-          onJumpToFreight={onOpenFreight}
-        />
-      )}
-
-      {subTab === 'compliance' && (
-        <ComplianceVaultHub
-          suppliers={suppliers}
-          mySuppliers={mySuppliers}
-          lang={lang}
-        />
-      )}
-
-      {subTab === 'lcl' && (
-        <LclConsolidationHub lang={lang} currency={currency} />
-      )}
-
-      {subTab === 'passport' && (
-        <DigitalPassportHub
-          suppliers={suppliers}
-          products={products}
-          mySuppliers={mySuppliers}
-          lang={lang}
-        />
-      )}
-
-      {subTab === 'expo' && (
-        <TradeExpoHub
-          suppliers={suppliers}
-          products={products}
-          lang={lang}
-          currency={currency}
-          onSelectSupplier={(id) => onSelectSupplier(id)}
-          onSelectProduct={onSelectProduct}
-          onRefreshAll={onRefreshAll}
-        />
-      )}
-
-      {subTab === 'vessels' && (
-        <VesselSchedulePanel
-          lang={lang}
-          currency={currency}
-          onRequestRfqWithRoute={onOpenRfq}
-        />
-      )}
-
-      {subTab === 'collections' && (
-        <ExportCollectionsHub
-          suppliers={suppliers}
-          products={products}
-          lang={lang}
-          currency={currency}
-          onSelectSupplier={(id) => onSelectSupplier(id)}
-          onSelectProduct={onSelectProduct}
-        />
-      )}
-
-      {subTab === 'services' && (
-        <TradeServicesMarketplace lang={lang} currency={currency} />
-      )}
-
-      {subTab === 'buying_office' && (
-        <BuyingOfficeHub lang={lang} />
-      )}
-
-      {subTab === 'onboarding' && (
-        <OnboardingWizardHub lang={lang} />
-      )}
-
       <Suspense
         fallback={
           <div className="p-6 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-2xl">
@@ -1623,6 +1560,105 @@ export function SuppliersDirectoryView({
           </div>
         }
       >
+        {subTab === 'factory_matrix' && (
+          <FactoryAuditMatrixHub
+            suppliers={suppliers}
+            products={products}
+            lang={lang}
+            onSelectSupplier={(id) => onSelectSupplier(id)}
+          />
+        )}
+
+        {subTab === 'export_docs' && (
+          <ExportDocsGeneratorHub
+            suppliers={suppliers}
+            products={products}
+            lang={lang}
+            currency={currency}
+          />
+        )}
+
+        {subTab === 'oem_studio' && (
+          <OemMockupStudio
+            mySuppliers={mySuppliers}
+            lang={lang}
+            currency={currency}
+            onRfqCreated={onRefreshAll}
+          />
+        )}
+
+        {subTab === 'container_3d' && (
+          <ContainerLoadOptimizer
+            lang={lang}
+            currency={currency}
+            onJumpToLcl={() => setSubTab('lcl')}
+            onJumpToFreight={onOpenFreight}
+          />
+        )}
+
+        {subTab === 'compliance' && (
+          <ComplianceVaultHub
+            suppliers={suppliers}
+            mySuppliers={mySuppliers}
+            lang={lang}
+          />
+        )}
+
+        {subTab === 'lcl' && (
+          <LclConsolidationHub lang={lang} currency={currency} />
+        )}
+
+        {subTab === 'passport' && (
+          <DigitalPassportHub
+            suppliers={suppliers}
+            products={products}
+            mySuppliers={mySuppliers}
+            lang={lang}
+          />
+        )}
+
+        {subTab === 'expo' && (
+          <TradeExpoHub
+            suppliers={suppliers}
+            products={products}
+            lang={lang}
+            currency={currency}
+            onSelectSupplier={(id) => onSelectSupplier(id)}
+            onSelectProduct={onSelectProduct}
+            onRefreshAll={onRefreshAll}
+          />
+        )}
+
+        {subTab === 'vessels' && (
+          <VesselSchedulePanel
+            lang={lang}
+            currency={currency}
+            onRequestRfqWithRoute={onOpenRfq}
+          />
+        )}
+
+        {subTab === 'collections' && (
+          <ExportCollectionsHub
+            suppliers={suppliers}
+            products={products}
+            lang={lang}
+            currency={currency}
+            onSelectSupplier={(id) => onSelectSupplier(id)}
+            onSelectProduct={onSelectProduct}
+          />
+        )}
+
+        {subTab === 'services' && (
+          <TradeServicesMarketplace lang={lang} currency={currency} />
+        )}
+
+        {subTab === 'buying_office' && (
+          <BuyingOfficeHub lang={lang} />
+        )}
+
+        {subTab === 'onboarding' && (
+          <OnboardingWizardHub lang={lang} />
+        )}
         {subTab === 'enterprise' && (
           <EnterpriseCenter suppliers={suppliers} lang={lang} currency={currency} />
         )}
@@ -1808,12 +1844,20 @@ export function SuppliersDirectoryView({
           />
 
           {/* Free Interactive Vietnam Industrial Clusters & Export Ports Map */}
-          <VietnamLogisticsMap
-            suppliers={filtered.length > 0 ? filtered : suppliers}
-            onSelectSupplier={(id) => onSelectSupplier(id)}
-            lang={lang}
-            currency={currency}
-          />
+          <Suspense
+            fallback={
+              <div className="p-6 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">
+                {isVi ? 'Đang tải bản đồ cụm công nghiệp...' : 'Loading industrial map...'}
+              </div>
+            }
+          >
+            <VietnamLogisticsMap
+              suppliers={filtered.length > 0 ? filtered : suppliers}
+              onSelectSupplier={(id) => onSelectSupplier(id)}
+              lang={lang}
+              currency={currency}
+            />
+          </Suspense>
 
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-600">
             <div className="flex flex-wrap items-center gap-2">

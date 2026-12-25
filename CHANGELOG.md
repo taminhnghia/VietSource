@@ -1,5 +1,20 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 12 — Full Code Completion, Performance & Business Excellence) — 2026-12-25
+**Status**: Holds `v5.9.0-rc.1` (Conditional GO pending 4/4 green CI for `V6.0 Code Complete – Configuration Ready` — **3/4 CI jobs green** on run `51811557471`).
+
+### Verified
+- **GitHub Actions Run `51811557471`** (`8fced0451da61a03a2726323b5801973020c1f8e`): build/unit/rules **PASS**, emulator 50+20 **PASS**, full 10×VI/EN×6 responsive matrix **PASS**, `playwright-auth-e2e` (`160177712144`) **FAIL** → hardened locally below.
+- **Live Vercel Production Deployment (`2AzbovuX5vRMxdaCYtA72LWLHAbG`)**: All 6 routes, `/robots.txt`, `/sitemap.xml`, `/api/health`, `/api/version` HTTP 200; `POST /api/ai/sourcing` HTTP 503 (`AI_DISABLED_DEMO`).
+- **Local Verification**: `tsc --noEmit` PASS, **`53/53` unit tests (352 assertions, 7 files)**, `eslint firestore.rules` PASS, `vite build` (`1.47s`, 0 warnings, 71 PWA precache entries), `verify:assets` (35/35), `bun audit --json` → `{}` (0 advisories), secret scan & emulator tree-shake clean.
+
+### Optimized & Added
+- **Measured Bundle & Image Reductions**: Compressed 25 JPGs + `og-thumbnail.jpg`, extracted `src/data/storefrontPresets.ts`, lazy-loaded 14 sub-hubs in `SuppliersDirectoryView` and 9 panels/modals in `WorkspaceConsole`, and configured explicit vendor chunk splitting (`vite.config.ts`). Total `dist/`: **`26 MB` → `7.6 MB`** (`-70.8%`), `index`: **`-72.6%` gz**, `WorkspaceConsole`: **`-87.0%` gz**, `SuppliersDirectoryView`: **`-81.7%` gz**.
+- **Search & Multi-Facet Filtering**: Added bounded edit-distance-1 typo tolerance and fixed missing `'do go'` (`đồ gỗ`) synonym in `src/lib/globalSearch.ts`; added `src/lib/marketplaceFilters.ts` (filtering, sorting, pagination, safe `localStorage` saved searches).
+- **19 Configuration-Ready Service Adapters**: Added `src/lib/serviceAdapters.ts` and updated `.env.example` with safe placeholder entries (all commercial/paid features locked disabled).
+- **Hardened Auth E2E (`tests/e2e-auth/authenticated-workflows.spec.ts`)**: Added `expect.poll` for `users/${uid}` doc & `reviewed` state, scroll-into-view for `Enterprise OS`, strict-mode fix for `staff1@pilot.test`, browser `pageerror`/`console.error` diagnostics, and Scenario 6 (lazy `Services`/`Partners`/`Onboarding` hubs).
+- **New SMP12 Docs**: `docs/SUPER_MEGA_PROMPT_12_REPORT.md`, `docs/CODE_COMPLETION_MATRIX.md`, `docs/ONE_TIME_SERVICE_SETUP.md`, and `docs/PERFORMANCE_REPORT.md`.
+
 ## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 11 — Finalization & Production Acceleration) — 2026-12-25
 **Status**: Holds `v5.9.0-rc.1` (Conditional GO pending green `playwright-auth-e2e` CI re-run — **3/4 CI jobs green** on run `51809889657`).
 

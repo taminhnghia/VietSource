@@ -1,6 +1,6 @@
 # Production Configuration Master Checklist — VietSource Global (`v4.8.0` / `v5.9.0-rc.1`)
 
-Prepared for **TIM / Platform Operations** as a single consolidated configuration reference covering all 21 infrastructure, platform, compliance, and ecosystem services. **Zero credentials are stored or fabricated here**, and **no paid services are activated without explicit written authorization**.
+Prepared for **TIM / Platform Operations** as a single consolidated configuration reference covering all 21 infrastructure, platform, compliance, and ecosystem services. **Zero credentials are stored or fabricated here**, and **no paid services are activated without explicit written authorization**. For the SMP12 single-session setup runbook covering the 19 adapters in `src/lib/serviceAdapters.ts`, see [`docs/ONE_TIME_SERVICE_SETUP.md`](ONE_TIME_SERVICE_SETUP.md).
 
 | # | Service | Purpose | Required / Optional | Free Tier Availability | Official Registration / Docs | Env Var Names | Cost Category | Activation Dependency |
 |---|---------|---------|---------------------|------------------------|----------------------------|---------------|---------------|-----------------------|

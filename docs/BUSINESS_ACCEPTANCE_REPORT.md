@@ -5,7 +5,7 @@
 - **Automated Emulator Suites**:
   - `firestore.rules.test.ts`: **50 executable security scenarios**.
   - `tests/integration/business-acceptance.ts` (`bun run test:acceptance`): **20 persisted business acceptance checks** under isolated Auth + Firestore emulators.
-- **Release Gate Status**: **Retains RC1** until GitHub Actions confirms green execution of the expanded 20-check acceptance script and split Playwright responsive tests.
+- **Release Gate Status**: **All 50 security + 20 business acceptance checks PASSED in CI run `51811557471` (job `160177525012`).** Release remains held at `v5.9.0-rc.1` solely until `playwright-auth-e2e` turns green after push (see `docs/FINAL_GO_NO_GO.md`).
 
 ## 20 Emulator-Backed Business Acceptance Checks (`tests/integration/business-acceptance.ts`)
 1. Buyer organization persists and is readable by owner.

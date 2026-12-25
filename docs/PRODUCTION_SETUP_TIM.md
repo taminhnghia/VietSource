@@ -5,7 +5,7 @@
 **Owner:** TIM (`roarcoffee.vn@gmail.com`)  
 **Security Rule:** Never paste real API keys, service-account JSONs, webhook secrets, or passwords into Git or chat. Configure secrets strictly inside Vercel Environment Variables, Firebase Console, or GitHub Actions Secrets.
 
-This guide groups all **21 platform services and operational items** into four progressive stages so you never pay for external services before they are actually required.
+This guide groups all **21 platform services and operational items** into four progressive stages so you never pay for external services before they are actually required. For the consolidated **single one-time setup session** mapped directly to the 19 `src/lib/serviceAdapters.ts` adapters, see [`docs/ONE_TIME_SERVICE_SETUP.md`](ONE_TIME_SERVICE_SETUP.md).
 
 ---
 

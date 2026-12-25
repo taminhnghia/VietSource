@@ -35,7 +35,7 @@ export function normalizeSearchText(value: string | undefined | null): string {
  */
 const TRADE_SYNONYM_GROUPS: string[][] = [
   ['ca phe', 'caphe', 'coffee', 'robusta', 'arabica', 'roastery', 'nong san', 'agri', 'hat', 'rang xay', '0901'],
-  ['go', 'noi that', 'furniture', 'wood', 'acacia', 'oak', 'ban', 'ghe', 'may tre', 'rattan', 'bamboo', 'fsc'],
+  ['go', 'do go', 'noi that', 'furniture', 'wood', 'acacia', 'oak', 'ban', 'ghe', 'may tre', 'rattan', 'bamboo', 'fsc'],
   ['may mac', 'det may', 'quan ao', 'ao', 'vai', 'linen', 'cotton', 'garment', 'textile', 'apparel', 'fashion', 'oeko'],
   ['co khi', 'cnc', 'nhom', 'aluminum', 'dien tu', 'electronics', 'pcba', 'smt', 'precision', 'gia cong', 'kim loai'],
   ['gom', 'gom su', 'su', 'bat trang', 'ceramic', 'ceramics', 'stoneware', 'tableware', 'thu cong', 'my nghe', 'craft', 'lacquer'],
@@ -100,8 +100,49 @@ function getQueryTerms(normalizedQuery: string): string[][] {
 }
 
 /**
+ * Bounded Levenshtein distance <= 1 check (fast early exit) for typo tolerance
+ * on tokens >= 5 characters so users typing "robutsa" or "furnitre" still match.
+ */
+export function isWithinEditDistanceOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < la && j < lb) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+    } else {
+      edits += 1;
+      if (edits > 1) return false;
+      if (la > lb) i += 1;
+      else if (lb > la) j += 1;
+      else {
+        i += 1;
+        j += 1;
+      }
+    }
+  }
+  if (i < la || j < lb) edits += 1;
+  return edits <= 1;
+}
+
+function haystackMatchesToken(haystack: string, haystackWords: string[], alt: string): boolean {
+  if (!alt) return false;
+  if (haystack.includes(alt)) return true;
+  if (alt.length >= 5 && !alt.includes(' ')) {
+    return haystackWords.some((w) => w.length >= 4 && isWithinEditDistanceOne(alt, w));
+  }
+  return false;
+}
+
+/**
  * Matches a user search query against any list of string fields.
- * Supports Vietnamese without diacritics, multi-word queries, and VI<->EN trade synonyms.
+ * Supports Vietnamese without diacritics, multi-word queries, VI<->EN trade synonyms,
+ * and bounded typo tolerance (edit distance <= 1 for tokens >= 5 chars).
  */
 export function matchesGlobalQuery(
   query: string,
@@ -115,9 +156,10 @@ export function matchesGlobalQuery(
 
   if (haystack.includes(normQuery)) return true;
 
+  const haystackWords = haystack.split(' ').filter(Boolean);
   const termGroups = getQueryTerms(normQuery);
   return termGroups.every((alternatives) =>
-    alternatives.some((alt) => alt.length > 0 && haystack.includes(alt)),
+    alternatives.some((alt) => haystackMatchesToken(haystack, haystackWords, alt)),
   );
 }
 
