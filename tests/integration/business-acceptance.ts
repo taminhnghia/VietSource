@@ -175,6 +175,56 @@ async function runBusinessAcceptanceSuite() {
       assertFails(updateDoc(doc(supplierDb, 'pilot_feedback', 'fb_biz_1'), {
         status: 'closed', updatedAt: serverTimestamp(),
       })));
+    await step(16, 'Invited member self-accepts organization invitation (invited -> active)', () =>
+      assertSucceeds(updateDoc(doc(staffDb, 'organizations', 'org_pilot_1', 'members', 'mem_staff1'), {
+        status: 'active',
+        memberUid: 'staffOrg1',
+        acceptedAt: serverTimestamp(),
+      })));
+    await step(17, 'Authorized supplier records immutable Smart Trade Room quote version', () =>
+      assertSucceeds(setDoc(doc(supplierDb, 'trade_rooms', 'room_biz_1', 'quotes', 'q_biz_v1'), {
+        createdByUid: 'supOrg1',
+        version: 'v1.0',
+        unitPriceUsd: 4150,
+        leadDays: 21,
+        incoterm: 'FOB',
+        payloadFingerprint: 'fp_v1_robusta_4150_fob',
+        createdAt: serverTimestamp(),
+      })));
+    await step(18, 'Cross-tenant outsider cannot inject quote revision into trade room', () =>
+      assertFails(setDoc(doc(staffDb, 'trade_rooms', 'room_biz_1', 'quotes', 'q_evil'), {
+        createdByUid: 'staffOrg1',
+        version: 'v2.0',
+        unitPriceUsd: 1,
+        leadDays: 1,
+        incoterm: 'FOB',
+        payloadFingerprint: 'fp_evil_injection',
+        createdAt: serverTimestamp(),
+      })));
+    await step(19, 'Org owner creates CSV import audit batch and performs authorized rollback', async () => {
+      await assertSucceeds(setDoc(doc(buyerDb, 'import_batches', 'imp_biz_1'), {
+        id: 'imp_biz_1',
+        orgId: 'org_pilot_1',
+        ownerUid: 'buyerOrg1',
+        importedCount: 5,
+        duplicateCount: 1,
+        sanitizedCount: 0,
+        averageQualityScore: 94,
+        status: 'committed',
+        provenance: 'sandbox',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }));
+      await assertSucceeds(updateDoc(doc(buyerDb, 'import_batches', 'imp_biz_1'), {
+        status: 'rolled_back',
+        updatedAt: serverTimestamp(),
+      }));
+    });
+    await step(20, 'Cross-tenant supplier blocked from rolling back foreign CSV import batch', () =>
+      assertFails(updateDoc(doc(supplierDb, 'import_batches', 'imp_biz_1'), {
+        status: 'rolled_back',
+        updatedAt: serverTimestamp(),
+      })));
 
     const passed = results.filter((r) => r.ok).length;
     const failed = results.filter((r) => !r.ok);

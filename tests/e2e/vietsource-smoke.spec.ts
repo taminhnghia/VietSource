@@ -1,39 +1,73 @@
 /**
  * VietSource Global — Instrumented Playwright E2E Acceptance Suite (V5.9 RC1)
  *
- * Root-cause fixes (Mega Prompt 07):
- * - Replaces `waitUntil: 'networkidle'` (which hangs indefinitely behind Firestore
- *   long-polling connections) with deterministic `domcontentloaded` + `[data-app-ready="true"]`
- *   readiness checks and `data-active-page` assertions.
- * - Tests ALL 10 responsive breakpoints (360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px)
- *   plus Vietnamese & English text lengths, mobile drawer, tablet More overflow menu,
- *   and Login button visibility inside viewport bounds.
- * - Captures EVERY HTTP >= 400 resource URL + status code and exact offending DOM rects.
+ * Mega Prompt 08 root-cause fix (CI run 51572649008 — 10 passed, 2 failed):
+ * - The single monolithic responsive test ran 62 full `page.goto()` reloads + 62x120ms sleeps
+ *   inside one 30s test budget, causing timeout on desktop & mobile Chromium.
+ * - Split into independent, parameterized tests grouped by viewport size (10 breakpoints:
+ *   360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px), covering VI & EN, all public hubs
+ *   plus workspace, mobile drawer, tablet More menu, zero unexpected HTTP 404s, API/PWA checks,
+ *   and strict <= 4px horizontal overflow threshold with exact DOM offender diagnostics.
+ * - Removed arbitrary `waitForTimeout(120)` sleeps; waits deterministically on
+ *   `[data-app-ready="true"]`, `data-active-page`, `data-active-lang`, and `document.fonts.ready`.
  */
 import { expect, test, type Page } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
 
-const ALL_VIEWPORTS = [
-  { width: 360, height: 740 },
-  { width: 390, height: 844 },
-  { width: 414, height: 896 },
-  { width: 640, height: 800 },
-  { width: 767, height: 900 },
-  { width: 768, height: 1024 },
-  { width: 820, height: 1180 },
-  { width: 1024, height: 768 },
-  { width: 1280, height: 800 },
-  { width: 1440, height: 900 },
-];
-
-const PUBLIC_ROUTES = [
+const PUBLIC_HUB_ROUTES = [
   { path: '/', page: 'b2b' },
-  { path: '/?page=b2b', page: 'b2b' },
   { path: '/?page=suppliers', page: 'suppliers' },
   { path: '/?page=rfq', page: 'rfq' },
   { path: '/?page=retail', page: 'retail' },
   { path: '/?page=wiki', page: 'wiki' },
+];
+
+const RESPONSIVE_GROUPS: {
+  name: string;
+  viewports: { width: number; height: number }[];
+  langs: ('vi' | 'en')[];
+}[] = [
+  {
+    name: 'mobile-small (360px, 390px)',
+    viewports: [
+      { width: 360, height: 740 },
+      { width: 390, height: 844 },
+    ],
+    langs: ['vi', 'en'],
+  },
+  {
+    name: 'mobile-large (414px, 640px)',
+    viewports: [
+      { width: 414, height: 896 },
+      { width: 640, height: 800 },
+    ],
+    langs: ['vi'],
+  },
+  {
+    name: 'tablet-boundary (767px, 768px)',
+    viewports: [
+      { width: 767, height: 900 },
+      { width: 768, height: 1024 },
+    ],
+    langs: ['vi', 'en'],
+  },
+  {
+    name: 'tablet-landscape (820px, 1024px)',
+    viewports: [
+      { width: 820, height: 1180 },
+      { width: 1024, height: 768 },
+    ],
+    langs: ['vi', 'en'],
+  },
+  {
+    name: 'desktop (1280px, 1440px)',
+    viewports: [
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ],
+    langs: ['vi', 'en'],
+  },
 ];
 
 interface OffendingElement {
@@ -46,12 +80,28 @@ interface OffendingElement {
   overflowPx: number;
 }
 
-async function waitForAppReady(page: Page, expectedPage?: string): Promise<void> {
+async function waitForAppReady(
+  page: Page,
+  expectedPage?: string,
+  expectedLang?: 'vi' | 'en',
+): Promise<void> {
   const root = page.locator('[data-app-ready="true"]');
-  await expect(root).toBeVisible({ timeout: 10_000 });
+  await expect(root).toBeVisible({ timeout: 12_000 });
   if (expectedPage) {
-    await expect(root).toHaveAttribute('data-active-page', expectedPage, { timeout: 10_000 });
+    await expect(root).toHaveAttribute('data-active-page', expectedPage, { timeout: 12_000 });
   }
+  if (expectedLang) {
+    await expect(root).toHaveAttribute('data-active-lang', expectedLang, { timeout: 12_000 });
+  }
+  await page.evaluate(async () => {
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    }
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
 }
 
 async function detectOverflowOffenders(page: Page): Promise<{
@@ -90,6 +140,33 @@ async function detectOverflowOffenders(page: Page): Promise<{
 
     return { viewportWidth, scrollWidth, overflow, offenders: offenders.slice(0, 10) };
   });
+}
+
+async function verifyViewportAndSignIn(
+  page: Page,
+  route: string,
+  vp: { width: number; height: number },
+  lang: 'vi' | 'en',
+  violations: string[],
+): Promise<void> {
+  const report = await detectOverflowOffenders(page);
+  if (report.overflow > 4) {
+    violations.push(
+      `OVERFLOW ${report.overflow}px on ${route} [${lang}] @ ${vp.width}x${vp.height} ` +
+        `(scrollWidth=${report.scrollWidth}, clientWidth=${report.viewportWidth})\n` +
+        JSON.stringify(report.offenders, null, 2),
+    );
+  }
+
+  const signInBtn = page.getByTestId('header-signin-btn');
+  if (await signInBtn.isVisible()) {
+    const box = await signInBtn.boundingBox();
+    if (!box || box.x + box.width > vp.width + 2) {
+      violations.push(
+        `SIGNIN_CLIPPED on ${route} [${lang}] @ ${vp.width}px: ${JSON.stringify(box)}`,
+      );
+    }
+  }
 }
 
 test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
@@ -155,7 +232,7 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
       }
     });
 
-    for (const target of PUBLIC_ROUTES) {
+    for (const target of PUBLIC_HUB_ROUTES) {
       currentRoute = target.path;
       await page.goto(`${BASE_URL}${target.path}`, { waitUntil: 'domcontentloaded' });
       await waitForAppReady(page, target.page);
@@ -191,54 +268,50 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     expect(runtimeErrors, `Runtime console errors:\n${runtimeErrors.join('\n')}`).toEqual([]);
   });
 
-  test('checks responsive layouts (<= 4px overflow) across all 10 breakpoints (360px–1440px) in VI & EN', async ({
-    page,
-  }) => {
-    const violations: string[] = [];
+  // Independent parameterized responsive matrix (eliminates monolithic 30s timeout)
+  for (const group of RESPONSIVE_GROUPS) {
+    test(`responsive <=4px overflow: ${group.name}`, async ({ page }) => {
+      test.setTimeout(45_000);
+      const violations: string[] = [];
 
-    for (const vp of ALL_VIEWPORTS) {
-      await page.setViewportSize(vp);
-      const langsToCheck = [360, 768, 820, 1024, 1280, 1440].includes(vp.width) ? ['vi', 'en'] : ['vi'];
-      for (const lang of langsToCheck) {
-        const routes = lang === 'vi'
-          ? ['/', '/?page=b2b', '/?page=suppliers', '/?page=retail', '/?page=wiki']
-          : ['/?page=b2b&lang=en', '/?page=suppliers&lang=en'];
+      for (const lang of group.langs) {
+        const routes =
+          lang === 'vi'
+            ? [
+                { path: '/?page=b2b&lang=vi', page: 'b2b' },
+                { path: '/?page=suppliers&lang=vi', page: 'suppliers' },
+                { path: '/?page=retail&lang=vi', page: 'retail' },
+                { path: '/?page=rfq&lang=vi', page: 'rfq' },
+                { path: '/?page=wiki&lang=vi', page: 'wiki' },
+                { path: '/?page=workspace&lang=vi', page: 'workspace' },
+              ]
+            : [
+                { path: '/?page=b2b&lang=en', page: 'b2b' },
+                { path: '/?page=suppliers&lang=en', page: 'suppliers' },
+              ];
 
-        for (const route of routes) {
-          await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });
-          await waitForAppReady(page);
-          await page.waitForTimeout(120);
+        // Navigate once per route, then sweep both viewports in this group without extra reloads
+        for (const target of routes) {
+          await page.setViewportSize(group.viewports[0]);
+          await page.goto(`${BASE_URL}${target.path}`, { waitUntil: 'domcontentloaded' });
+          await waitForAppReady(page, target.page, lang);
+          await verifyViewportAndSignIn(page, target.path, group.viewports[0], lang, violations);
 
-          const report = await detectOverflowOffenders(page);
-          if (report.overflow > 4) {
-            violations.push(
-              `OVERFLOW ${report.overflow}px on ${route} [${lang}] @ ${vp.width}x${vp.height} ` +
-                `(scrollWidth=${report.scrollWidth}, clientWidth=${report.viewportWidth})\n` +
-                JSON.stringify(report.offenders, null, 2),
-            );
-          }
-
-          // Verify Sign In button stays visible inside the header viewport
-          const signInBtn = page.getByTestId('header-signin-btn');
-          if (await signInBtn.isVisible()) {
-            const box = await signInBtn.boundingBox();
-            if (!box || box.x + box.width > vp.width + 2) {
-              violations.push(
-                `SIGNIN_CLIPPED on ${route} [${lang}] @ ${vp.width}px: ${JSON.stringify(box)}`,
-              );
-            }
+          for (const vp of group.viewports.slice(1)) {
+            await page.setViewportSize(vp);
+            await waitForAppReady(page, target.page, lang);
+            await verifyViewportAndSignIn(page, target.path, vp, lang, violations);
           }
         }
       }
-    }
 
-    expect(violations, violations.join('\n---\n')).toEqual([]);
-  });
+      expect(violations, violations.join('\n---\n')).toEqual([]);
+    });
+  }
 
   test('verifies mobile drawer (390px) and tablet More overflow menu (768px) navigation', async ({
     page,
   }) => {
-    // Mobile drawer check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'b2b');
@@ -247,7 +320,6 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     await page.locator('#mobile-nav-drawer button:has-text("Wiki")').click();
     await waitForAppReady(page, 'wiki');
 
-    // Tablet overflow menu check
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'b2b');

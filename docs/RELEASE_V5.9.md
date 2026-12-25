@@ -1,19 +1,16 @@
-# Release Notes — VietSource Global `v4.8.0` / `v5.9.0-rc.1`
+# Release Notes — VietSource Global `v4.8.0` / `v5.9.0-rc.1` (Mega Prompt 08)
 
-- **Release Designation**: **`v5.9.0-rc.1` (Release Candidate)**
-- **Technical Semver**: `4.8.0` (matches `package.json`, `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/version.ts`, and footer)
-- **Date**: 2026-12-24
-- **Baseline Commit Cited**: `7c818301c317b4032e98948a02f612f179284ce8` (local container has no `.git` repo; final SHA will be recorded on GitHub sync)
+- **Release Decision**: **Retains `v5.9.0-rc.1` (Release Candidate)** until the final GitHub Actions CI run passes the split Playwright responsive tests and expanded 20-check business acceptance suite.
+- **Technical Semver**: `4.8.0` (aligned across `package.json`, `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/version.ts`, live Vercel `/api/version`, footer, and docs).
+- **Date**: 2026-12-25
+- **Baseline Commit Cited**: `3904cbef02524b9f91936a578d8bd89e2f7b1c35` (local container has no `.git` repo; new SHA will be recorded on GitHub sync).
 
-## Key Mega Prompt 07 Fixes
-1. **Responsive App Shell Rebuilt** — eliminated confirmed `177px–186px` overflow at `768px` across all 5 public routes using mobile drawer + bottom tabs, tablet 3 compact links + `More` overflow menu, compact desktop short labels, and full expanded desktop nav.
-2. **Playwright Navigation Timeout Fixed** — replaced `waitUntil: 'networkidle'` (which hung on Firestore long-polling) with deterministic `[data-app-ready="true"]` readiness markers and expanded coverage to 10 breakpoints (`360–1440px`) in VI & EN.
-3. **Vercel Serverless `/api/*` HTTP 500 Fixed** — diagnosed live `FUNCTION_INVOCATION_FAILED` (`ERR_MODULE_NOT_FOUND` on Node 22 ESM extensionless imports) across `/api/health`, `/api/version`, and `POST /api/ai/sourcing`; rebuilt handlers to be standalone ESM-safe with zero-crash fallbacks.
-4. **Explicit Pilot Cohort Governance** — added 32nd Firestore collection `/pilot_cohorts/{cohortEntryId}` (deployed live), removed prefix-based `id.startsWith('pilot_')` filtering, and upgraded KPI queries to count distinct service-provider organizations and distinct approved sourcing partners.
-5. **Security & Acceptance Suites Expanded** — 50 executable Firestore rules scenarios (`firestore.rules.test.ts`), 15 Auth+Firestore business acceptance checks (`tests/integration/business-acceptance.ts`), and 46 passing unit tests (`tests/unit/`).
-6. **PWA Stale-Chunk Recovery** — added once-per-session guarded `vite:preloadError` reload handler in `src/main.tsx`.
+## Completed in Mega Prompt 08
+1. **Playwright Responsive Timeout Resolved**: Split the monolithic 62-reload responsive test (the only 2 failures in CI run `51572649008`, 10 pass / 2 fail) into 5 independent parameterized viewport-group tests covering all 10 breakpoints (`360–1440px`), VI & EN, all public hubs + `workspace`, zero arbitrary sleeps, capped 1.5s font readiness wait, and `45s` per-group budgets.
+2. **Live Vercel Production Verified (Cold & Warm PASS)**: `https://vietsource.vercel.app/` returned `200 JSON` on `/api/health` and `/api/version`, `503 AI_DISABLED_DEMO` on `POST /api/ai/sourcing`, `404` on unknown API routes, and `200` on all static/PWA/SEO routes.
+3. **Business Acceptance Expanded (15 → 20 Checks)**: Added organization invite self-acceptance, immutable Smart Trade Room quote version with `payloadFingerprint`, cross-tenant quote injection rejection, CSV import batch + authorized rollback, and cross-tenant rollback rejection in `tests/integration/business-acceptance.ts`.
+4. **Security & Bundle Hygiene Verified**: `DIST_BUNDLE_CLEAN` (zero private keys/secrets in `dist/`), `bun audit` 0 critical / 0 high (3 moderate transitive dev/build advisories).
+5. **Commercial Safety Locks Intact**: Real payments, escrow custody, factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), and live ecosystem syncs remain disabled.
 
 ## Promotion Criteria to `V5.9 Pilot Ready`
-This release retains **Release Candidate (`v5.9.0-rc.1`)** status until:
-- GitHub Actions passes all 3 jobs (Build/Unit/Assets, JDK 25 Emulator 50+15 checks, Playwright Chromium 10-breakpoint VI/EN).
-- Vercel redeploy passes live `/api/health` (`200`), `/api/version` (`200`), and `POST /api/ai/sourcing` (`503`) probes.
+- GitHub Actions run green across Build/Unit/Assets, JDK 25 Emulator (`50 + 20` checks), and Desktop + Mobile Playwright (all 5 split responsive viewport groups + smoke tests).
