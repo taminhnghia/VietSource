@@ -5,15 +5,17 @@
  * and Firestore (127.0.0.1:8080) emulators using the real header Google Sign-In popup flow
  * (no production auth backdoors or privileged app flags).
  *
- * Root-cause fixes from CI run 51807235742:
+ * Root-cause fixes (CI runs 51807235742 & 51809889657):
  * 1. Pre-seed verified google.com emulator accounts so request.auth.token.email_verified == true
  *    matches firestore.rules isVerifiedUser() and isBootstrappedAdmin().
- * 2. Explicitly click WorkspaceConsole's "Admin" tab after Admin signs in (initial activeTab was
- *    computed before auth resolved).
- * 3. Fail loudly if emulator resets fail (never silently swallow errors).
- * 4. Expanded to 6 serial end-to-end scenarios covering orgs, RBAC invite/accept/revoke,
- *    procurement requisition + budget policy, CSV import UI, cross-tenant isolation, supplier
- *    verification, Smart Trade Room sandbox locks, RFQ/service/partner checks, and pilot feedback.
+ * 2. Open the "Enterprise OS" sub-tab in SuppliersDirectoryView (mounts lazy <EnterpriseCenter />),
+ *    NOT "Buying Office" (which mounts <BuyingOfficeHub /> and never renders Organization inputs).
+ * 3. Scope WorkspaceConsole desktop "Admin" and "Sign Out" buttons to the visible <aside> sidebar
+ *    (mobile lg:hidden tab bar appears earlier in the DOM).
+ * 4. Fail loudly if emulator resets fail (never silently swallow errors).
+ * 5. Expanded serial end-to-end scenarios covering orgs, RBAC invite/accept/revoke, procurement
+ *    requisition + budget policy, CSV import UI, cross-tenant isolation, supplier verification,
+ *    Smart Trade Room sandbox locks, RFQ hub, and persisted pilot feedback lifecycle.
  *
  * Run via:
  *   bun run test:e2e:auth
@@ -156,9 +158,9 @@ async function signInViaEmulatorPopup(
 async function signOutFromWorkspace(page: Page): Promise<void> {
   await page.goto(`${BASE_URL}/?page=workspace&lang=en`, { waitUntil: 'domcontentloaded' });
   await waitForAppReady(page, 'workspace');
-  const signOutBtn = page.locator('button[aria-label*="Sign Out" i]').first();
-  if (await signOutBtn.isVisible()) {
-    await signOutBtn.click();
+  const desktopSignOutBtn = page.locator('aside button').filter({ hasText: /sign out/i }).first();
+  if (await desktopSignOutBtn.isVisible().catch(() => false)) {
+    await desktopSignOutBtn.click();
   } else {
     await page.getByRole('button', { name: /sign out/i }).first().click();
   }
@@ -233,9 +235,9 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     const userDocs = await readFirestoreCollectionAdmin('users');
     expect(userDocs.some((d) => d.name.endsWith(`/users/${buyerAccount.localId}`))).toBeTruthy();
 
-    // Open Buying Office -> EnterpriseCenter
-    await page.getByRole('button', { name: /buying office/i }).click();
-    await expect(page.getByPlaceholder('Organization name...')).toBeVisible({ timeout: 10_000 });
+    // Open Enterprise OS tab -> lazy-loaded EnterpriseCenter
+    await page.getByRole('button', { name: /enterprise os/i }).click();
+    await expect(page.getByPlaceholder('Organization name...')).toBeVisible({ timeout: 15_000 });
 
     // Create two persisted organizations and switch between them
     await page.getByPlaceholder('Organization name...').fill('Nordic Roasters GmbH');
@@ -296,10 +298,10 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     // Verify persistence across full browser reload
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'suppliers');
-    await page.getByRole('button', { name: /buying office/i }).click();
+    await page.getByRole('button', { name: /enterprise os/i }).click();
     await expect(page.locator('select[aria-label="Switch workspace"]')).toContainText(
       'Nordic Roasters GmbH',
-      { timeout: 10_000 },
+      { timeout: 15_000 },
     );
 
     // Check CSV Import tab renders cleanly
@@ -324,9 +326,9 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
       'Pilot Supplier One',
     );
 
-    // Confirm foreign org is absent in UI
-    await page.getByRole('button', { name: /buying office/i }).click();
-    await expect(page.locator('select[aria-label="Switch workspace"]')).toBeVisible({ timeout: 10_000 });
+    // Confirm foreign org is absent in UI (Enterprise OS -> EnterpriseCenter)
+    await page.getByRole('button', { name: /enterprise os/i }).click();
+    await expect(page.locator('select[aria-label="Switch workspace"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('select[aria-label="Switch workspace"]')).not.toContainText(
       'Nordic Roasters GmbH',
     );
@@ -424,10 +426,10 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
       'VietSource Super Admin',
     );
 
-    // Explicitly switch to Admin tab (initial state ran before auth settled)
+    // Explicitly switch to desktop sidebar Admin tab (mobile lg:hidden tab bar renders earlier in DOM)
     const adminTabBtn = page
-      .locator('aside button, nav button, button')
-      .filter({ hasText: /admin/i })
+      .locator('aside button')
+      .filter({ hasText: /platform admin cms|admin/i })
       .first();
     await expect(adminTabBtn).toBeVisible({ timeout: 10_000 });
     await adminTabBtn.click();
@@ -446,7 +448,7 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await expect(page.getByText(/Persisted feedback/i)).toBeVisible({ timeout: 10_000 });
 
     const noteInput = page.getByPlaceholder('Operator note / resolution...').first();
-    await noteInput.fill('Accepted during Mega Prompt 10 browser E2E.');
+    await noteInput.fill('Accepted during Super Mega Prompt 11 browser E2E.');
     await page.getByRole('button', { name: '→ reviewed' }).first().click();
     await expect(page.getByText('reviewed').first()).toBeVisible({ timeout: 10_000 });
 

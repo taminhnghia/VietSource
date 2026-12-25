@@ -1,5 +1,21 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 11 — Finalization & Production Acceleration) — 2026-12-25
+**Status**: Holds `v5.9.0-rc.1` (Conditional GO pending green `playwright-auth-e2e` CI re-run — **3/4 CI jobs green** on run `51809889657`).
+
+### Verified
+- **GitHub Actions Run `51809889657`** (`f0f59905e98bd3757e9fed454661606a63404196`):
+  - `TypeScript, Unit Tests, Rules Lint & Build` (`160172184415`): **PASS**
+  - `Firebase Emulator Rules Unit Tests` (`160172184985`): **PASS** (50 rules + 20 acceptance checks)
+  - `Playwright E2E Smoke & Viewport Verification` (`160172358267`): **PASS** (full 10 viewports × VI/EN × 6 routes, `<= 4px`, strict robots regex, VI↔EN switch)
+  - `Authenticated Browser E2E` (`160172358287`): **FAIL** → root cause fixed below
+- **Live Vercel Production Deployment (`5m4tJrreLegx8Yoz6tV1TFnnWSHQ`)**: Verified matching commit `f0f59905e98bd3757e9fed454661606a63404196` (`state: success`, `2026-12-25T15:50:39Z`). All public pages, PWA/SEO assets, `/api/health`, `/api/version` return HTTP 200; `POST /api/ai/sourcing` returns HTTP 503 (`AI_DISABLED_DEMO`); `/api/nonexistent-endpoint` returns HTTP 404.
+- **Local Verification**: `tsc --noEmit` PASS, `46/46` unit tests (206 assertions), `eslint firestore.rules` PASS, `vite build` (`1.76s`, 52 PWA precached entries), `verify:assets` (35/35), `bun audit --json` → `{}` (0 advisories), secret scan clean, emulator hooks tree-shaken from `dist/assets/index-Cf7KtGHa.js`.
+
+### Fixed & Added
+- **Exact Auth E2E Root Cause Fixed (`tests/e2e-auth/authenticated-workflows.spec.ts`)**: Switched all 3 `/buying office/i` clicks (which mount `BuyingOfficeHub`) to `/enterprise os/i` (which mounts lazy `<EnterpriseCenter />`), raised `<Suspense>` waits to 15s, and scoped desktop `Admin` and `Sign Out` buttons to the visible `<aside>` sidebar instead of matching the hidden mobile `lg:hidden` tab bar first.
+- **Added 3 SMP11 Governance Documents**: `docs/SUPER_MEGA_PROMPT_11_REPORT.md`, `docs/PRODUCTION_SETUP_TIM.md` (21 services, Groups A–D), and `docs/FINAL_GO_NO_GO.md`.
+
 ## [4.8.0] / v5.9.0-rc.1 (Mega Prompt 10 — Final Pilot Launch & Operational Handover) — 2026-12-25
 **Status**: Holds `v5.9.0-rc.1` (Conditional GO pending green `playwright-auth-e2e` CI re-run — **3/4 CI jobs already green** including full 10×VI/EN×6 responsive matrix!).
 

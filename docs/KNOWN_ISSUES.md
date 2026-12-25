@@ -1,18 +1,20 @@
 # Known Issues & Open Release Blockers (`v4.8.0` / `v5.9.0-rc.1`)
 
-## Resolved in Mega Prompt 07–09
-1. **Vercel Live `/api/*` HTTP 500** — **RESOLVED & VERIFIED LIVE** (Deployment `Cxa42fkkqZ5D2UkAnDzAQM3KhXPN`, commit `5033b76a368da3331fe844ddc2866261ac252c3c`).
-2. **768px Tablet Horizontal Overflow & Playwright 30s Responsive Timeout** — **RESOLVED & VERIFIED IN CI `51805885806`** (all 3 jobs green).
-3. **Incomplete English Coverage in `RESPONSIVE_GROUPS` & Loose Robots Regex** — **FIXED IN MP09** (pending CI re-run): now tests all 10 breakpoints × VI & EN × all 6 routes and enforces `/(?<!no)index/i` + `not.toMatch(/noindex/i)` on public routes.
-4. **3 Moderate Transitive Dependency Advisories (`glob`, `minimatch`)** — **RESOLVED IN MP09**: `package.json` overrides (`glob@15.0.12`, `minimatch@11.0.13`) cleared `bun audit --json` to `{}` (0 advisories across all severities) with clean Vite/PWA build.
-5. **Firestore Subscription Stability (`MatchNotificationBell` & `SmartTradeRoom`)** — **FIXED IN MP09**: stabilized `onSnapshot` dependencies via ref to stop re-subscribing on parent renders and eliminated `olderMessages.length` stale closure.
+## Resolved (Verified in CI `51809889657` & Live `5m4tJrreLegx8Yoz6tV1TFnnWSHQ`)
+1. **Vercel Live `/api/*` HTTP 500** — **RESOLVED & VERIFIED LIVE** (Deployment `5m4tJrreLegx8Yoz6tV1TFnnWSHQ`, commit `f0f59905e98bd3757e9fed454661606a63404196`).
+2. **768px Tablet Horizontal Overflow & Playwright Responsive Timeout** — **RESOLVED & VERIFIED IN CI `51809889657`**.
+3. **Full 10-Viewport × VI/EN × 6-Route Responsive Matrix & Strict Robots Regex** — **RESOLVED & VERIFIED IN CI `51809889657`** (Job `160172358267`).
+4. **3 Moderate Transitive Dependency Advisories (`glob`, `minimatch`)** — **RESOLVED**: `bun audit --json` returns `{}` (0 advisories across all severities).
+5. **Firestore Subscription Stability (`MatchNotificationBell` & `SmartTradeRoom`) & `EnterpriseCenter` Member List Refresh** — **RESOLVED**.
 
-## Low / Non-Blocking Notes
-- **Vercel `/api/nonexistent-endpoint` Content-Type**: Returns Vercel's default plain-text `404 NOT_FOUND` (local Express dev returns JSON `404 API_NOT_FOUND`). All real endpoints (`/api/health`, `/api/version`, `/api/ai/sourcing`) return JSON.
-- **Additional Authenticated Modal Click-Throughs**: `tests/e2e-auth/authenticated-workflows.spec.ts` exercises Buyer auth/org/invite/requisition/reload, Supplier cross-tenant isolation, CSV Import UI, Admin pilot feedback lifecycle, and Smart Trade Room visibility. Remaining sub-modal click-throughs (e.g., supplier storefront publishing, RFQ awarding, service orders, partner referrals) are covered at the rules/persistence layer (50 rules + 20 acceptance checks) and can be expanded into UI specs post-pilot.
+## Fixed Locally — Pending CI Confirmation
+- **`playwright-auth-e2e` (CI `51809889657`, Job `160172358287`)**: Test clicked `Buying Office` (`BuyingOfficeHub`) instead of `Enterprise OS` (`EnterpriseCenter`), causing `Organization name...` never to mount. Also scoped desktop `Admin` and `Sign Out` buttons to `<aside>` so hidden mobile `lg:hidden` buttons are never targeted first. Fixed in `tests/e2e-auth/authenticated-workflows.spec.ts`.
 
-## Remaining Gates Blocking `V5.9 Pilot Ready`
-- Re-run GitHub Actions after syncing Mega Prompt 09 commits to confirm green status on:
-  - Full 10-viewport × VI/EN × 6-route Playwright matrix (`desktop-chromium` + `mobile-chromium`)
-  - New `playwright-auth-e2e` job (`auth-emulator-chromium` against isolated Firebase Auth + Firestore emulators)
-- Commercial features (live payments, escrow custody, factoring, credit underwriting, commission payouts, paid AI, live ERP syncs) remain intentionally disabled until explicit legal/KYB activation.
+## Low / Non-Blocking Technical Follow-Ups
+- **Chunk Splitting Warning**: `index` (`1,507 kB`), `WorkspaceConsole` (`798 kB`), and `SuppliersDirectoryView` (`545 kB`) exceed Vite's 500 kB warning threshold (post-pilot optimization).
+- **Vite Config Deprecation Warning**: `vite.config.ts:110` uses `__dirname` instead of `import.meta.dirname`.
+- **Vercel `/api/nonexistent-endpoint` Content-Type**: Returns Vercel edge plain-text `404 NOT_FOUND` (real API routes all return JSON).
+- **Real-Device & Accessibility QA**: iOS Safari, Android Chrome, and manual keyboard/screen-reader pass required before external pilot launch (see `docs/PRODUCTION_SETUP_TIM.md`).
+
+## Locked Commercial Capabilities (By Design)
+- Real payments, escrow custody, invoice factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), live external sync (`liveSyncEnabled: false`), and automated legal approvals remain disabled until licensed partners and TIM's Group C sign-off are complete.
