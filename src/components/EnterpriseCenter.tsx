@@ -183,6 +183,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
     }
     try {
       await inviteOrgMember(activeOrg.id, inviteEmail, inviteRole);
+      setMembers(await fetchOrgMembers(activeOrg.id));
       setNotice(isVi ? `Đã lưu lời mời ${inviteEmail} vào tổ chức.` : `Saved invite for ${inviteEmail}.`);
       setInviteEmail('');
     } catch (err) {

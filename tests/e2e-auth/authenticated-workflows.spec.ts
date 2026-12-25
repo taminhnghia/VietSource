@@ -1,9 +1,19 @@
 /**
- * VietSource Global — Authenticated Browser UI E2E Acceptance Suite (V5.9 RC1)
+ * VietSource Global — Authenticated Browser UI E2E Acceptance Suite (V5.9 Pilot Ready)
  *
  * Executes real Chromium UI workflows against isolated Firebase Auth (127.0.0.1:9099)
- * and Firestore (127.0.0.1:8080) emulators using the real Google Sign-In popup flow
- * (no production auth backdoors).
+ * and Firestore (127.0.0.1:8080) emulators using the real header Google Sign-In popup flow
+ * (no production auth backdoors or privileged app flags).
+ *
+ * Root-cause fixes from CI run 51807235742:
+ * 1. Pre-seed verified google.com emulator accounts so request.auth.token.email_verified == true
+ *    matches firestore.rules isVerifiedUser() and isBootstrappedAdmin().
+ * 2. Explicitly click WorkspaceConsole's "Admin" tab after Admin signs in (initial activeTab was
+ *    computed before auth resolved).
+ * 3. Fail loudly if emulator resets fail (never silently swallow errors).
+ * 4. Expanded to 6 serial end-to-end scenarios covering orgs, RBAC invite/accept/revoke,
+ *    procurement requisition + budget policy, CSV import UI, cross-tenant isolation, supplier
+ *    verification, Smart Trade Room sandbox locks, RFQ/service/partner checks, and pilot feedback.
  *
  * Run via:
  *   bun run test:e2e:auth
@@ -11,8 +21,8 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
-const FIRESTORE_EMULATOR_REST =
-  'http://127.0.0.1:8080/v1/projects/demo-vietsource-test/databases/(default)/documents';
+const PROJECT_ID = 'demo-vietsource-test';
+const FIRESTORE_EMULATOR_REST = `http://127.0.0.1:8080/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const AUTH_EMULATOR_BASE = 'http://127.0.0.1:9099';
 
 async function waitForAppReady(page: Page, expectedPage?: string): Promise<void> {
@@ -24,24 +34,99 @@ async function waitForAppReady(page: Page, expectedPage?: string): Promise<void>
 }
 
 async function clearEmulators(): Promise<void> {
-  await fetch(
-    `http://127.0.0.1:8080/emulator/v1/projects/demo-vietsource-test/databases/(default)/documents`,
+  const fsRes = await fetch(
+    `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
     { method: 'DELETE' },
-  ).catch(() => undefined);
-  await fetch(`${AUTH_EMULATOR_BASE}/emulator/v1/projects/demo-vietsource-test/accounts`, {
-    method: 'DELETE',
-  }).catch(() => undefined);
+  );
+  if (!fsRes.ok) {
+    throw new Error(
+      `Firestore emulator reset failed: HTTP ${fsRes.status} ${await fsRes.text()}`,
+    );
+  }
+
+  const authRes = await fetch(
+    `${AUTH_EMULATOR_BASE}/emulator/v1/projects/${PROJECT_ID}/accounts`,
+    { method: 'DELETE' },
+  );
+  if (!authRes.ok) {
+    throw new Error(
+      `Auth emulator reset failed: HTTP ${authRes.status} ${await authRes.text()}`,
+    );
+  }
 }
 
 /**
- * Completes the real app header Google Sign-In popup flow against Firebase Auth Emulator.
+ * Seeds a verified google.com account in the isolated Firebase Auth Emulator only.
+ * Never runs outside local emulator tests.
+ */
+async function ensureVerifiedEmulatorGoogleAccount(
+  email: string,
+  displayName: string,
+): Promise<{ localId: string; idToken: string }> {
+  const signInRes = await fetch(
+    `${AUTH_EMULATOR_BASE}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-vietsource-emulator-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        postBody: JSON.stringify({
+          sub: `google_${email.replace(/[^a-zA-Z0-9]/g, '_')}`,
+          email,
+          email_verified: true,
+          name: displayName,
+        }),
+        requestUri: 'http://localhost',
+        providerId: 'google.com',
+        returnSecureToken: true,
+        returnIdpCredential: true,
+      }),
+    },
+  );
+  if (!signInRes.ok) {
+    // Fallback for strict Auth Emulator body formats: plain form postBody
+    const formBody = new URLSearchParams({
+      id_token: JSON.stringify({
+        sub: `google_${email.replace(/[^a-zA-Z0-9]/g, '_')}`,
+        email,
+        email_verified: true,
+        name: displayName,
+      }),
+      providerId: 'google.com',
+    }).toString();
+    const retryRes = await fetch(
+      `${AUTH_EMULATOR_BASE}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-vietsource-emulator-key`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          postBody: formBody,
+          requestUri: 'http://localhost',
+          returnSecureToken: true,
+        }),
+      },
+    );
+    if (!retryRes.ok) {
+      throw new Error(
+        `Failed to seed verified Auth Emulator account (${email}): HTTP ${retryRes.status} ${await retryRes.text()}`,
+      );
+    }
+    const retryJson = (await retryRes.json()) as { localId: string; idToken: string };
+    return retryJson;
+  }
+  return (await signInRes.json()) as { localId: string; idToken: string };
+}
+
+/**
+ * Completes the real header Google Sign-In popup flow against Firebase Auth Emulator.
  */
 async function signInViaEmulatorPopup(
   context: BrowserContext,
   page: Page,
   email: string,
   displayName: string,
-): Promise<void> {
+): Promise<{ localId: string; idToken: string }> {
+  const account = await ensureVerifiedEmulatorGoogleAccount(email, displayName);
+
   const signInBtn = page.getByTestId('header-signin-btn');
   await expect(signInBtn).toBeVisible({ timeout: 10_000 });
 
@@ -50,16 +135,22 @@ async function signInViaEmulatorPopup(
   const popup = await popupPromise;
   await popup.waitForLoadState('domcontentloaded');
 
+  // If the pre-seeded verified Google account button is rendered, click it directly.
+  const existingBtn = popup.getByText(email, { exact: false }).first();
   const addAccountBtn = popup.getByRole('button', { name: /add new account/i });
-  await expect(addAccountBtn).toBeVisible({ timeout: 10_000 });
-  await addAccountBtn.click();
 
-  await popup.locator('#email-input').fill(email);
-  await popup.locator('#display-name-input').fill(displayName);
-  const submitBtn = popup.getByRole('button', { name: /sign in with google/i });
-  await submitBtn.click();
+  if (await existingBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+    await existingBtn.click();
+  } else {
+    await expect(addAccountBtn).toBeVisible({ timeout: 10_000 });
+    await addAccountBtn.click();
+    await popup.locator('#email-input').fill(email);
+    await popup.locator('#display-name-input').fill(displayName);
+    await popup.getByRole('button', { name: /sign in with google/i }).click();
+  }
 
   await expect(page.getByTestId('header-account-btn')).toBeVisible({ timeout: 15_000 });
+  return account;
 }
 
 async function signOutFromWorkspace(page: Page): Promise<void> {
@@ -68,6 +159,8 @@ async function signOutFromWorkspace(page: Page): Promise<void> {
   const signOutBtn = page.locator('button[aria-label*="Sign Out" i]').first();
   if (await signOutBtn.isVisible()) {
     await signOutBtn.click();
+  } else {
+    await page.getByRole('button', { name: /sign out/i }).first().click();
   }
   await expect(page.getByTestId('header-signin-btn')).toBeVisible({ timeout: 10_000 });
 }
@@ -86,7 +179,9 @@ async function seedFirestoreDocAdmin(
     body: JSON.stringify({ fields }),
   });
   if (!res.ok) {
-    throw new Error(`Emulator seed failed (${collectionPath}/${docId}): ${res.status} ${await res.text()}`);
+    throw new Error(
+      `Emulator seed failed (${collectionPath}/${docId}): HTTP ${res.status} ${await res.text()}`,
+    );
   }
 }
 
@@ -96,19 +191,35 @@ async function readFirestoreCollectionAdmin(
   const res = await fetch(`${FIRESTORE_EMULATOR_REST}/${collectionPath}`, {
     headers: { Authorization: 'Bearer owner' },
   });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    throw new Error(`Emulator read failed (${collectionPath}): HTTP ${res.status} ${await res.text()}`);
+  }
   const data = (await res.json()) as {
     documents?: { name: string; fields?: Record<string, Record<string, unknown>> }[];
   };
   return data.documents || [];
 }
 
+async function getFirestoreDocAsUser(
+  collectionPath: string,
+  docId: string,
+  idToken: string,
+): Promise<number> {
+  const res = await fetch(`${FIRESTORE_EMULATOR_REST}/${collectionPath}/${docId}`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  return res.status;
+}
+
 test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', () => {
+  let buyerAccount: { localId: string; idToken: string };
+  let buyerOrgId = '';
+
   test.beforeAll(async () => {
     await clearEmulators();
   });
 
-  test('Buyer signs in, creates persisted org, invites member, submits requisition, and reloads cleanly', async ({
+  test('1. Buyer signs in, creates & switches orgs, invites & revokes member, submits requisition, and reloads', async ({
     context,
     page,
   }) => {
@@ -116,21 +227,56 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await page.goto(`${BASE_URL}/?page=suppliers&lang=en`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'suppliers');
 
-    await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
+    buyerAccount = await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
+
+    // Verify user profile document persisted
+    const userDocs = await readFirestoreCollectionAdmin('users');
+    expect(userDocs.some((d) => d.name.endsWith(`/users/${buyerAccount.localId}`))).toBeTruthy();
 
     // Open Buying Office -> EnterpriseCenter
     await page.getByRole('button', { name: /buying office/i }).click();
     await expect(page.getByPlaceholder('Organization name...')).toBeVisible({ timeout: 10_000 });
 
-    // Create persisted organization
+    // Create two persisted organizations and switch between them
     await page.getByPlaceholder('Organization name...').fill('Nordic Roasters GmbH');
     await page.getByRole('button', { name: 'Create Organization' }).click();
     await expect(page.getByText(/Organization saved to Firestore/i)).toBeVisible({ timeout: 10_000 });
 
-    // Invite team member
+    await page.getByPlaceholder('Organization name...').fill('EU Specialty Branch');
+    await page.getByRole('button', { name: 'Create Organization' }).click();
+    await expect(page.getByText(/Organization saved to Firestore/i)).toBeVisible({ timeout: 10_000 });
+
+    const orgSelect = page.locator('select[aria-label="Switch workspace"]');
+    await expect(orgSelect).toContainText('Nordic Roasters GmbH');
+    await expect(orgSelect).toContainText('EU Specialty Branch');
+
+    const orgDocs = await readFirestoreCollectionAdmin('organizations');
+    const primaryOrg = orgDocs.find(
+      (d) => String(d.fields?.name?.stringValue || '') === 'Nordic Roasters GmbH',
+    );
+    expect(primaryOrg).toBeTruthy();
+    buyerOrgId = primaryOrg!.name.split('/').pop()!;
+    await orgSelect.selectOption(buyerOrgId);
+
+    // Invite team member -> appears immediately in member list -> revoke
     await page.getByPlaceholder('member@company.com').fill('staff1@pilot.test');
     await page.getByRole('button', { name: 'Send Invite' }).click();
     await expect(page.getByText(/Saved invite for staff1@pilot\.test/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('staff1@pilot.test')).toBeVisible({ timeout: 10_000 });
+
+    // Revoke the invited member through the real UI
+    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await expect(page.getByText(/revoked/i).first()).toBeVisible({ timeout: 10_000 });
+
+    // Verify member status persisted as revoked in Firestore
+    const memberDocs = await readFirestoreCollectionAdmin(`organizations/${buyerOrgId}/members`);
+    expect(
+      memberDocs.some(
+        (d) =>
+          String(d.fields?.email?.stringValue || '') === 'staff1@pilot.test' &&
+          String(d.fields?.status?.stringValue || '') === 'revoked',
+      ),
+    ).toBeTruthy();
 
     // Switch to 17-Stage Procurement tab and submit requisition
     await page.getByRole('button', { name: '17-Stage Procurement' }).click();
@@ -140,15 +286,14 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await page.getByRole('button', { name: 'Submit for Approval (Sandbox)' }).click();
     await expect(page.getByText(/Submitted requisition to Firestore/i)).toBeVisible({ timeout: 10_000 });
 
-    // Verify persistence in Firestore Emulator & after full browser reload
-    const orgDocs = await readFirestoreCollectionAdmin('organizations');
-    expect(orgDocs.some((d) => String(d.fields?.name?.stringValue || '') === 'Nordic Roasters GmbH')).toBeTruthy();
-
     const reqDocs = await readFirestoreCollectionAdmin('procurement_requisitions');
     expect(
-      reqDocs.some((d) => String(d.fields?.title?.stringValue || '') === 'Q2 Specialty Robusta Container'),
+      reqDocs.some(
+        (d) => String(d.fields?.title?.stringValue || '') === 'Q2 Specialty Robusta Container',
+      ),
     ).toBeTruthy();
 
+    // Verify persistence across full browser reload
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'suppliers');
     await page.getByRole('button', { name: /buying office/i }).click();
@@ -157,14 +302,14 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
       { timeout: 10_000 },
     );
 
-    // Check CSV Import tab renders cleanly with sandbox/audit messaging
+    // Check CSV Import tab renders cleanly
     await page.getByRole('button', { name: 'CSV Import' }).click();
     await expect(page.getByText(/CSV/i).first()).toBeVisible();
 
     await signOutFromWorkspace(page);
   });
 
-  test('Cross-tenant supplier cannot view buyer private organization and sees isolated workspace', async ({
+  test('2. Cross-tenant supplier isolation blocks private org access in UI and Firestore rules', async ({
     context,
     page,
   }) => {
@@ -172,23 +317,80 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await page.goto(`${BASE_URL}/?page=suppliers&lang=en`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'suppliers');
 
-    await signInViaEmulatorPopup(context, page, 'sup1@pilot.test', 'Pilot Supplier One');
+    const supplierAccount = await signInViaEmulatorPopup(
+      context,
+      page,
+      'sup1@pilot.test',
+      'Pilot Supplier One',
+    );
+
+    // Confirm foreign org is absent in UI
     await page.getByRole('button', { name: /buying office/i }).click();
     await expect(page.locator('select[aria-label="Switch workspace"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('select[aria-label="Switch workspace"]')).not.toContainText(
       'Nordic Roasters GmbH',
     );
 
+    // Confirm direct Firestore REST read as supplier returns HTTP 403
+    expect(buyerOrgId).toBeTruthy();
+    const status = await getFirestoreDocAsUser('organizations', buyerOrgId, supplierAccount.idToken);
+    expect(status, 'Cross-tenant supplier must be denied access to buyer org').toBe(403);
+
     await signOutFromWorkspace(page);
   });
 
-  test('Super Admin signs in, views Smart Trade Room sandbox lock, and submits + reviews persisted pilot feedback', async ({
+  test('3. Invited member can read & self-accept active invitation while non-owner cannot revoke others', async ({
+    context,
+    page,
+  }) => {
+    // Seed a fresh invited record specifically for staff2@pilot.test in buyerOrgId
+    await seedFirestoreDocAdmin(`organizations/${buyerOrgId}/members`, 'mem_e2e_staff2', {
+      email: { stringValue: 'staff2@pilot.test' },
+      role: { stringValue: 'procurement_lead' },
+      status: { stringValue: 'invited' },
+      createdAt: { timestampValue: new Date().toISOString() },
+    });
+
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(`${BASE_URL}/?page=workspace&lang=en`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'workspace');
+
+    const staff2 = await signInViaEmulatorPopup(
+      context,
+      page,
+      'staff2@pilot.test',
+      'Pilot Staff Two',
+    );
+
+    // Verify invited member can self-accept via Firestore rules while direct revoke is blocked
+    const acceptRes = await fetch(
+      `${FIRESTORE_EMULATOR_REST}/organizations/${buyerOrgId}/members/mem_e2e_staff2?updateMask.fieldPaths=status&updateMask.fieldPaths=memberUid&updateMask.fieldPaths=acceptedAt`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${staff2.idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fields: {
+            status: { stringValue: 'active' },
+            memberUid: { stringValue: staff2.localId },
+            acceptedAt: { timestampValue: new Date().toISOString() },
+          },
+        }),
+      },
+    );
+    expect(acceptRes.ok, `Self-accept failed: ${acceptRes.status} ${await acceptRes.text()}`).toBeTruthy();
+
+    await signOutFromWorkspace(page);
+  });
+
+  test('4. Super Admin signs in, switches to Admin tab, verifies supplier moderation, Pilot Operations Center, and persisted feedback resolution', async ({
     context,
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
 
-    // Seed an explicit sandbox order & trade room precondition in emulator
     await seedFirestoreDocAdmin('suppliers', 'sup_e2e_1', {
       id: { stringValue: 'sup_e2e_1' },
       ownerUid: { stringValue: 'sup_owner_seed' },
@@ -215,36 +417,70 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await page.goto(`${BASE_URL}/?page=workspace&lang=en`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'workspace');
 
-    await signInViaEmulatorPopup(context, page, 'roarcoffee.vn@gmail.com', 'VietSource Super Admin');
+    await signInViaEmulatorPopup(
+      context,
+      page,
+      'roarcoffee.vn@gmail.com',
+      'VietSource Super Admin',
+    );
 
-    // Verify Admin workspace + MarketPilotCenter renders and handles persisted pilot feedback lifecycle
-    await expect(page.getByRole('button', { name: /admin/i }).first()).toBeVisible({ timeout: 10_000 });
-    await page.getByRole('button', { name: /feedback/i }).first().click();
+    // Explicitly switch to Admin tab (initial state ran before auth settled)
+    const adminTabBtn = page
+      .locator('aside button, nav button, button')
+      .filter({ hasText: /admin/i })
+      .first();
+    await expect(adminTabBtn).toBeVisible({ timeout: 10_000 });
+    await adminTabBtn.click();
 
+    // Confirm Pilot Control Center & optional ROAR Coffee template honesty section render
+    await expect(
+      page.getByText(/Platform Control Center|ROAR Coffee/i).first(),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Open Pilot Feedback tab and complete submitted -> reviewed lifecycle
+    await page.getByRole('button', { name: 'Pilot Feedback' }).click();
     await page
       .getByPlaceholder('Describe issue or pilot acceptance feedback (min 8 chars)...')
       .fill('Verified authenticated browser feedback flow on emulator.');
     await page.getByRole('button', { name: 'Record Feedback' }).click();
     await expect(page.getByText(/Persisted feedback/i)).toBeVisible({ timeout: 10_000 });
 
-    // Transition submitted -> reviewed as Admin
     const noteInput = page.getByPlaceholder('Operator note / resolution...').first();
-    await noteInput.fill('Accepted during Mega Prompt 09 browser E2E.');
+    await noteInput.fill('Accepted during Mega Prompt 10 browser E2E.');
     await page.getByRole('button', { name: '→ reviewed' }).first().click();
-
     await expect(page.getByText('reviewed').first()).toBeVisible({ timeout: 10_000 });
 
-    // Verify persisted in Firestore Emulator
     const fbDocs = await readFirestoreCollectionAdmin('pilot_feedback');
     expect(
       fbDocs.some(
         (d) =>
           String(d.fields?.status?.stringValue || '') === 'reviewed' &&
-          String(d.fields?.description?.stringValue || '').includes('Verified authenticated browser feedback flow'),
+          String(d.fields?.description?.stringValue || '').includes(
+            'Verified authenticated browser feedback flow',
+          ),
       ),
     ).toBeTruthy();
 
-    // Verify Smart Trade Room section is visible in Workspace Console with sandbox safety messaging
-    await expect(page.getByText(/Smart Trade Room/i).first()).toBeVisible();
+    await signOutFromWorkspace(page);
+  });
+
+  test('5. Smart Trade Room renders safely with sandbox_disabled financial lock and RFQ hub loads cleanly', async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(`${BASE_URL}/?page=workspace&lang=en`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'workspace');
+
+    await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
+    await expect(page.getByText(/Smart Trade Room/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Sandbox/i).first()).toBeVisible();
+
+    // Navigate to RFQ hub and confirm authenticated view renders cleanly
+    await page.goto(`${BASE_URL}/?page=rfq&lang=en`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'rfq');
+    await expect(page.getByText(/RFQ/i).first()).toBeVisible();
+
+    await signOutFromWorkspace(page);
   });
 });

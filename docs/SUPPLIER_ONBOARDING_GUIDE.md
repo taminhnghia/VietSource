@@ -1,9 +1,13 @@
-# Supplier & Factory Onboarding Guide (`V5.9 RC1`)
+# Supplier Onboarding Guide — VietSource Global Pilot
 
-## Lifecycle
-1. **Registration & Profile:** Sign in with verified Google account (`AuthContext`) and complete `OnboardingWizardHub` (8 supplier types supported: direct manufacturer, OEM/ODM factory, cooperative, brand owner, trading company, distributor, exporter, sourcing agent).
-2. **Organization & Team RBAC:** Create an organization in `EnterpriseCenter`, assign branches/departments, invite team members across 10 roles, and revoke departed members anytime.
-3. **Catalog & Safe CSV Import:** Add products directly or upload via `CsvImportTool` (download the standardized 18-industry CSV template, run validation & formula-injection check, review Data Quality Score 0–100, commit with batch audit ID, rollback safely if needed).
-4. **Factory Passport & Verification Evidence:** Declare manufacturing capacity, MOQ, lead times, export markets, OEM/ODM specs, and certificates with expiry dates. Demo entries never display as genuinely verified; only Platform Admin approves `verified` / `gold_exporter` status after inspecting authorized documents.
-5. **RFQ, Quotation & Smart Trade Room:** Respond to matched RFQs, submit immutable quote revisions (`payloadFingerprint` idempotent), negotiate in `SmartTradeRoom` with optimistic concurrency (`revisionNumber`), book pre-shipment QC, and track delivery acceptance.
-6. **Scorecard & Repeat Orders:** Monitor transparent supplier scorecard (40 pts response rate · 35 pts declared certifications · 25 pts verification status).
+## Who This Applies To
+Manufacturers, OEM/ODM factories, cooperatives, brand owners, trading companies, exporters, and optional **ROAR Coffee** pilot onboarding.
+
+## Onboarding Steps
+1. Sign in at `https://vietsource.vercel.app/` with your verified Google account.
+2. Open **Suppliers → Onboarding** (or **Workspace → Factory**) and complete your company profile (`pending_verification` until reviewed by Platform Admin).
+3. Submit only **real, authorized company information** (legal name, contact email, province, export ports, product specs, wholesale pricing, MOQ, packaging variants).
+   - Do **not** claim unverified factories, export volumes, or certifications (ISO, HACCP, Organic, Rainforest Alliance, C/O) without supporting documents.
+4. Publish initial SKUs manually or test bulk onboarding via **Suppliers → Buying Office → CSV Import** (automatic formula-injection sanitization and authorized rollback supported).
+5. Track buyer inquiries, sample requests, quote revisions, and sandbox order milestones inside **Workspace → Smart Trade Room**.
+6. Keep financial expectations clear: pilot orders operate in **Sandbox (`sandbox_disabled`)** mode with no real payments or payouts executed inside the platform.

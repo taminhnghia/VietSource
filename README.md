@@ -1,16 +1,10 @@
 # VietSource Global — Vietnam Global Sourcing & Trade Operating System
 
 - **Technical Semver (`package.json` / API)**: `4.8.0` (`v4.8.0`)
-- **Release Candidate Designation**: **`v5.9.0-rc.1`** (Retains Release Candidate status pending green CI re-run on the split Playwright responsive matrix and 20-check Auth+Firestore business acceptance suite)
-- **Live Deployment**: `https://vietsource.vercel.app/` (Live API **PASS** — cold & warm verified 2026-12-25)
+- **Release Status**: **`v5.9.0-rc.1`** (Conditional GO pending green `playwright-auth-e2e` CI re-run — **3/4 CI jobs green** on run `51807235742`, including full 10×VI/EN×6 responsive matrix)
+- **Live Deployment**: `https://vietsource.vercel.app/` (Deployment **`CZcZxeG4K7RDh5tQsUBavwg1T4jk`**, matching commit `7b273ee1975fe4e984cfed2022a628ff24904e3c`)
 - **Repository**: `https://github.com/taminhnghia/VietSource.git`
 - **Commercial Safety**: Demo/Sandbox-first. Real payment processing, escrow custody, invoice factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), and live ecosystem syncs (`liveSyncEnabled: false`) remain **disabled**.
-
-## Core Architecture
-- **Public Trade Hubs**: B2B Wholesale Marketplace (`/`), VietExpress Retail Mall (`?page=retail`), Vietnamese Factories Directory (`?page=suppliers`), Global RFQ Market (`?page=rfq`), and User Guide Wiki (`?page=wiki`).
-- **Authenticated Workspace (`?page=workspace`, `noindex`)**: Enterprise Procurement Center, Smart Trade Room, Trade Services Marketplace, Partner Network, Master Data CSV Import/Rollback, Market Pilot Center, and Admin Operations.
-- **Responsive App Shell**: Mobile hamburger drawer + 5-tab bottom bar (`< 768px`), tablet compact nav with `More` overflow menu (`768px–1023px`), compact desktop short labels (`1024px–1279px`), and full expanded desktop nav (`>= 1280px`).
-- **Security & Persistence**: 32 Firestore collections protected by strict rules (`firestore.rules`, `firebase-blueprint.json`), 50 executable Firestore Emulator security scenarios (`firestore.rules.test.ts`), and 20 Auth+Firestore business acceptance checks (`tests/integration/business-acceptance.ts`).
 
 ## Verification Commands
 ```bash
@@ -21,16 +15,19 @@ bun run build              # Vite production build + PWA assets
 bun run verify:assets      # Static + dist/ asset check (35/35 verified)
 bun run test:security      # 50 Firestore Emulator security scenarios (JDK 25 / Node 22)
 bun run test:acceptance    # 20 Auth+Firestore business acceptance checks (JDK 25 / Node 22)
-bun run test:e2e           # Instrumented Playwright Chromium 10-breakpoint E2E suite (split matrix)
+bun run test:e2e           # Playwright Chromium 10 viewports × VI/EN × 6 routes
+bun run test:e2e:auth      # Authenticated Browser E2E (Auth + Firestore Emulators)
 ```
 
-## Key Documentation
-- [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)
-- [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md)
-- [`docs/RESPONSIVE_AUDIT.md`](docs/RESPONSIVE_AUDIT.md)
-- [`docs/PILOT_DATA_GOVERNANCE.md`](docs/PILOT_DATA_GOVERNANCE.md)
-- [`docs/BUSINESS_ACCEPTANCE_REPORT.md`](docs/BUSINESS_ACCEPTANCE_REPORT.md)
-- [`docs/RELEASE_ACCEPTANCE_CHECKLIST.md`](docs/RELEASE_ACCEPTANCE_CHECKLIST.md)
-- [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md)
-- [`docs/VERCEL_DEPLOYMENT.md`](docs/VERCEL_DEPLOYMENT.md)
-- [`docs/RELEASE_V5.9.md`](docs/RELEASE_V5.9.md)
+## Operational Handover Documentation
+- [`docs/FINAL_SIGN_OFF.md`](docs/FINAL_SIGN_OFF.md) — GO / NO-GO decision & 12-gate matrix
+- [`docs/PRODUCTION_CONFIGURATION_MASTER.md`](docs/PRODUCTION_CONFIGURATION_MASTER.md) — 21-service production checklist for TIM
+- [`docs/PILOT_LAUNCH_GUIDE.md`](docs/PILOT_LAUNCH_GUIDE.md) — Invitation-only pilot launch & ROAR Coffee rules
+- [`docs/BUYER_ONBOARDING_GUIDE.md`](docs/BUYER_ONBOARDING_GUIDE.md)
+- [`docs/SUPPLIER_ONBOARDING_GUIDE.md`](docs/SUPPLIER_ONBOARDING_GUIDE.md)
+- [`docs/ADMIN_OPERATIONS_GUIDE.md`](docs/ADMIN_OPERATIONS_GUIDE.md)
+- [`docs/PILOT_ACCEPTANCE_CHECKLIST.md`](docs/PILOT_ACCEPTANCE_CHECKLIST.md)
+- [`docs/INCIDENT_RESPONSE_GUIDE.md`](docs/INCIDENT_RESPONSE_GUIDE.md)
+- [`docs/BACKUP_RECOVERY_GUIDE.md`](docs/BACKUP_RECOVERY_GUIDE.md)
+- [`docs/COMMERCIAL_ACTIVATION_PLAN.md`](docs/COMMERCIAL_ACTIVATION_PLAN.md)
+- [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md) · [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) · [`docs/RELEASE_V5.9.md`](docs/RELEASE_V5.9.md)

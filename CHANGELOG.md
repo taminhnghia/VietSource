@@ -1,5 +1,21 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Mega Prompt 10 — Final Pilot Launch & Operational Handover) — 2026-12-25
+**Status**: Holds `v5.9.0-rc.1` (Conditional GO pending green `playwright-auth-e2e` CI re-run — **3/4 CI jobs already green** including full 10×VI/EN×6 responsive matrix!).
+
+### Verified
+- **GitHub Actions Run `51807235742`** (`7b273ee1975fe4e984cfed2022a628ff24904e3c`):
+  - `TypeScript, Unit Tests, Rules Lint & Build` (`160163797814`): **PASS**
+  - `Firebase Emulator Rules Unit Tests` (`160163798083`): **PASS** (50 rules + 20 acceptance checks)
+  - `Playwright E2E Smoke & Viewport Verification` (`160163935042`): **PASS** (full 10 viewports × VI/EN × 6 routes, `<= 4px`, strict robots regex, VI↔EN switch)
+  - `Authenticated Browser E2E` (`160163934985`): **FAIL** → root causes fixed below
+- **Live Vercel Production Deployment (`CZcZxeG4K7RDh5tQsUBavwg1T4jk`)**: Verified matching commit `7b273ee1975fe4e984cfed2022a628ff24904e3c` (`state: success`, `2026-12-25T15:29:19Z`).
+
+### Fixed & Added
+- **Auth Emulator E2E Root-Cause Fixes (`tests/e2e-auth/authenticated-workflows.spec.ts`)**: Seeded verified `google.com` accounts (`email_verified: true`) in the isolated Auth Emulator, explicitly switched `WorkspaceConsole` to the `Admin` tab after sign-in, failed loudly on emulator reset errors, and expanded to 5 serial end-to-end scenarios (including cross-tenant REST `403` verification and invited-member self-accept).
+- **EnterpriseCenter UX Fix (`src/components/EnterpriseCenter.tsx`)**: Refreshes the organization members list immediately after saving an invitation so newly invited members appear without reload.
+- **Complete 10-Document Operational Handover Package**: Added/updated `FINAL_SIGN_OFF.md`, `PRODUCTION_CONFIGURATION_MASTER.md` (21 services with official verified free-tier docs), `PILOT_LAUNCH_GUIDE.md`, `BUYER_ONBOARDING_GUIDE.md`, `SUPPLIER_ONBOARDING_GUIDE.md`, `ADMIN_OPERATIONS_GUIDE.md`, `PILOT_ACCEPTANCE_CHECKLIST.md`, `INCIDENT_RESPONSE_GUIDE.md`, `BACKUP_RECOVERY_GUIDE.md`, and `COMMERCIAL_ACTIVATION_PLAN.md`.
+
 ## [4.8.0] / v5.9.0-rc.1 (Mega Prompt 09 — Final Sign-Off & Pilot Readiness) — 2026-12-25
 **Status**: Release Candidate (retains `v5.9.0-rc.1` until GitHub Actions passes the expanded full bilingual responsive matrix and new `playwright-auth-e2e` emulator job; see `docs/FINAL_SIGN_OFF.md`).
 
