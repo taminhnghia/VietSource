@@ -1,74 +1,45 @@
 /**
  * VietSource Global — Instrumented Playwright E2E Acceptance Suite (V5.9 RC1)
  *
- * Mega Prompt 08 root-cause fix (CI run 51572649008 — 10 passed, 2 failed):
- * - The single monolithic responsive test ran 62 full `page.goto()` reloads + 62x120ms sleeps
- *   inside one 30s test budget, causing timeout on desktop & mobile Chromium.
- * - Split into independent, parameterized tests grouped by viewport size (10 breakpoints:
- *   360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px), covering VI & EN, all public hubs
- *   plus workspace, mobile drawer, tablet More menu, zero unexpected HTTP 404s, API/PWA checks,
- *   and strict <= 4px horizontal overflow threshold with exact DOM offender diagnostics.
- * - Removed arbitrary `waitForTimeout(120)` sleeps; waits deterministically on
- *   `[data-app-ready="true"]`, `data-active-page`, `data-active-lang`, and `document.fonts.ready`.
+ * Mega Prompt 09 enhancements:
+ * - Complete bilingual responsive matrix across ALL 10 viewport breakpoints
+ *   (360, 390, 414, 640, 767, 768, 820, 1024, 1280, 1440px) × BOTH languages (VI & EN)
+ *   × ALL 6 routes (b2b, suppliers, retail, rfq, wiki, workspace) = 120 states per browser project.
+ * - Fixed public robots assertion so "noindex" can NEVER falsely satisfy an "index" check.
+ * - Parameterized into 10 independent per-viewport tests (60s budget each, 1 goto per route+lang,
+ *   zero arbitrary sleeps) reporting exact route, viewport, language, and DOM offenders on failure.
+ * - Verified UI language switching, mobile drawer (390px), tablet More menu (768px),
+ *   desktop navigation (1280px), Sign In visibility, API/PWA/SEO contracts, and zero unexpected 404s.
  */
 import { expect, test, type Page } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
 
-const PUBLIC_HUB_ROUTES = [
+const ALL_ROUTES: { path: string; page: string }[] = [
   { path: '/', page: 'b2b' },
   { path: '/?page=suppliers', page: 'suppliers' },
-  { path: '/?page=rfq', page: 'rfq' },
   { path: '/?page=retail', page: 'retail' },
+  { path: '/?page=rfq', page: 'rfq' },
   { path: '/?page=wiki', page: 'wiki' },
+  { path: '/?page=workspace', page: 'workspace' },
 ];
 
-const RESPONSIVE_GROUPS: {
-  name: string;
-  viewports: { width: number; height: number }[];
-  langs: ('vi' | 'en')[];
-}[] = [
-  {
-    name: 'mobile-small (360px, 390px)',
-    viewports: [
-      { width: 360, height: 740 },
-      { width: 390, height: 844 },
-    ],
-    langs: ['vi', 'en'],
-  },
-  {
-    name: 'mobile-large (414px, 640px)',
-    viewports: [
-      { width: 414, height: 896 },
-      { width: 640, height: 800 },
-    ],
-    langs: ['vi'],
-  },
-  {
-    name: 'tablet-boundary (767px, 768px)',
-    viewports: [
-      { width: 767, height: 900 },
-      { width: 768, height: 1024 },
-    ],
-    langs: ['vi', 'en'],
-  },
-  {
-    name: 'tablet-landscape (820px, 1024px)',
-    viewports: [
-      { width: 820, height: 1180 },
-      { width: 1024, height: 768 },
-    ],
-    langs: ['vi', 'en'],
-  },
-  {
-    name: 'desktop (1280px, 1440px)',
-    viewports: [
-      { width: 1280, height: 800 },
-      { width: 1440, height: 900 },
-    ],
-    langs: ['vi', 'en'],
-  },
+const PUBLIC_HUB_ROUTES = ALL_ROUTES.filter((r) => r.page !== 'workspace');
+
+const RESPONSIVE_VIEWPORTS: { width: number; height: number; label: string }[] = [
+  { width: 360, height: 740, label: '360px (compact phone)' },
+  { width: 390, height: 844, label: '390px (standard phone)' },
+  { width: 414, height: 896, label: '414px (large phone)' },
+  { width: 640, height: 800, label: '640px (sm breakpoint)' },
+  { width: 767, height: 900, label: '767px (below md)' },
+  { width: 768, height: 1024, label: '768px (md tablet)' },
+  { width: 820, height: 1180, label: '820px (tablet portrait)' },
+  { width: 1024, height: 768, label: '1024px (lg tablet landscape)' },
+  { width: 1280, height: 800, label: '1280px (xl desktop)' },
+  { width: 1440, height: 900, label: '1440px (wide desktop)' },
 ];
+
+const RESPONSIVE_LANGS: ('vi' | 'en')[] = ['vi', 'en'];
 
 interface OffendingElement {
   tag: string;
@@ -161,7 +132,7 @@ async function verifyViewportAndSignIn(
   const signInBtn = page.getByTestId('header-signin-btn');
   if (await signInBtn.isVisible()) {
     const box = await signInBtn.boundingBox();
-    if (!box || box.x + box.width > vp.width + 2) {
+    if (!box || box.x < -1 || box.x + box.width > vp.width + 2) {
       violations.push(
         `SIGNIN_CLIPPED on ${route} [${lang}] @ ${vp.width}px: ${JSON.stringify(box)}`,
       );
@@ -183,6 +154,7 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     const ver = await request.get(`${BASE_URL}/api/version`);
     expect(ver.ok()).toBeTruthy();
     const vJson = await ver.json();
+    expect(vJson.version).toBe('v4.8.0');
     expect(vJson.semver).toBe('4.8.0');
     expect(vJson.releaseCandidate).toBe('v5.9.0-rc.1');
 
@@ -208,7 +180,7 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     expect(body.error).toBeTruthy();
   });
 
-  test('navigates public hubs deterministically with zero unexpected HTTP 404s and enforces noindex on workspace', async ({
+  test('navigates public hubs deterministically with zero unexpected HTTP 404s, strict robots index/noindex assertions', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -237,17 +209,19 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
       await page.goto(`${BASE_URL}${target.path}`, { waitUntil: 'domcontentloaded' });
       await waitForAppReady(page, target.page);
       await expect(page).toHaveTitle(/VietSource/i);
-    }
 
-    currentRoute = '/?page=suppliers';
-    await page.goto(`${BASE_URL}/?page=suppliers`, { waitUntil: 'domcontentloaded' });
-    await waitForAppReady(page, 'suppliers');
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index/i);
+      // Strict public robots check: "noindex" must NEVER pass an "index" assertion.
+      const robotsContent = (await page.locator('meta[name="robots"]').getAttribute('content')) || '';
+      expect(robotsContent, `Expected indexable robots meta on ${target.path}`).toMatch(/(?<!no)index/i);
+      expect(robotsContent, `Unexpected noindex meta on public route ${target.path}`).not.toMatch(/noindex/i);
+    }
 
     currentRoute = '/?page=workspace';
     await page.goto(`${BASE_URL}/?page=workspace`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'workspace');
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/i);
+    const wsRobots = (await page.locator('meta[name="robots"]').getAttribute('content')) || '';
+    expect(wsRobots, 'Expected noindex on private workspace route').toMatch(/noindex/i);
+    expect(wsRobots, 'Expected nofollow on private workspace route').toMatch(/nofollow/i);
 
     const unexpected404s = failedResponses.filter(
       (r) => !r.url.includes('firestore.googleapis.com') && !r.url.includes('basemaps.cartocdn.com'),
@@ -268,40 +242,19 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     expect(runtimeErrors, `Runtime console errors:\n${runtimeErrors.join('\n')}`).toEqual([]);
   });
 
-  // Independent parameterized responsive matrix (eliminates monolithic 30s timeout)
-  for (const group of RESPONSIVE_GROUPS) {
-    test(`responsive <=4px overflow: ${group.name}`, async ({ page }) => {
-      test.setTimeout(45_000);
+  // Full bilingual responsive matrix: ALL 10 breakpoints × VI & EN × ALL 6 routes
+  for (const vp of RESPONSIVE_VIEWPORTS) {
+    test(`responsive <=4px (VI+EN, 6 routes): ${vp.label}`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
       const violations: string[] = [];
 
-      for (const lang of group.langs) {
-        const routes =
-          lang === 'vi'
-            ? [
-                { path: '/?page=b2b&lang=vi', page: 'b2b' },
-                { path: '/?page=suppliers&lang=vi', page: 'suppliers' },
-                { path: '/?page=retail&lang=vi', page: 'retail' },
-                { path: '/?page=rfq&lang=vi', page: 'rfq' },
-                { path: '/?page=wiki&lang=vi', page: 'wiki' },
-                { path: '/?page=workspace&lang=vi', page: 'workspace' },
-              ]
-            : [
-                { path: '/?page=b2b&lang=en', page: 'b2b' },
-                { path: '/?page=suppliers&lang=en', page: 'suppliers' },
-              ];
-
-        // Navigate once per route, then sweep both viewports in this group without extra reloads
-        for (const target of routes) {
-          await page.setViewportSize(group.viewports[0]);
-          await page.goto(`${BASE_URL}${target.path}`, { waitUntil: 'domcontentloaded' });
+      for (const lang of RESPONSIVE_LANGS) {
+        for (const target of ALL_ROUTES) {
+          const url = `/?page=${target.page}&lang=${lang}`;
+          await page.goto(`${BASE_URL}${url}`, { waitUntil: 'domcontentloaded' });
           await waitForAppReady(page, target.page, lang);
-          await verifyViewportAndSignIn(page, target.path, group.viewports[0], lang, violations);
-
-          for (const vp of group.viewports.slice(1)) {
-            await page.setViewportSize(vp);
-            await waitForAppReady(page, target.page, lang);
-            await verifyViewportAndSignIn(page, target.path, vp, lang, violations);
-          }
+          await verifyViewportAndSignIn(page, url, vp, lang, violations);
         }
       }
 
@@ -309,24 +262,43 @@ test.describe('VietSource Global E2E Acceptance Suite (V5.9 RC1)', () => {
     });
   }
 
-  test('verifies mobile drawer (390px) and tablet More overflow menu (768px) navigation', async ({
+  test('verifies mobile drawer (390px), tablet More menu (768px), desktop nav (1280px), and VI<->EN language switch', async ({
     page,
   }) => {
+    // Mobile drawer
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
-    await waitForAppReady(page, 'b2b');
+    await waitForAppReady(page, 'b2b', 'vi');
     await page.locator('button[aria-controls="mobile-nav-drawer"]').click();
     await expect(page.locator('#mobile-nav-drawer')).toBeVisible();
     await page.locator('#mobile-nav-drawer button:has-text("Wiki")').click();
-    await waitForAppReady(page, 'wiki');
+    await waitForAppReady(page, 'wiki', 'vi');
 
+    // Tablet More overflow menu
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
-    await waitForAppReady(page, 'b2b');
+    await waitForAppReady(page, 'b2b', 'vi');
     await page.locator('button[aria-controls="tablet-overflow-menu"]').click();
     await expect(page.locator('#tablet-overflow-menu')).toBeVisible();
     await page.locator('#tablet-overflow-menu button[role="menuitem"]:has-text("Wiki")').click();
-    await waitForAppReady(page, 'wiki');
+    await waitForAppReady(page, 'wiki', 'vi');
+
+    // Desktop primary navigation + language switching VI -> EN -> VI + Sign In visibility
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'b2b', 'vi');
+    await expect(page.locator('nav[aria-label="Điều hướng chính"]')).toBeVisible();
+    await expect(page.getByTestId('header-signin-btn')).toBeVisible();
+
+    const langSelect = page.locator('select[aria-label="Ngôn ngữ"]');
+    await langSelect.selectOption('en');
+    await waitForAppReady(page, 'b2b', 'en');
+    await expect(page.locator('nav[aria-label="Primary navigation"]')).toBeVisible();
+    await expect(page).toHaveTitle(/Vietnam B2B Export Marketplace/i);
+
+    const enLangSelect = page.locator('select[aria-label="Language"]');
+    await enLangSelect.selectOption('vi');
+    await waitForAppReady(page, 'b2b', 'vi');
   });
 
   test('verifies robots.txt and sitemap.xml are served cleanly', async ({ request }) => {

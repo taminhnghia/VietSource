@@ -119,11 +119,15 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
 
   const activeRoomId = activeOrder ? deriveRoomIdForOrder(activeOrder.id) : 'demo_room';
 
+  const hasLoadedOlderRef = useRef(false);
+  hasLoadedOlderRef.current = olderMessages.length > 0;
+
   // Reset room state cleanly whenever selected order changes
   useEffect(() => {
     setRoomDoc(null);
     setMessages([]);
     setOlderMessages([]);
+    hasLoadedOlderRef.current = false;
     setOldestCursor(null);
     setHasMoreMessages(false);
     setFailedMessages([]);
@@ -156,7 +160,7 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
       (page) => {
         setMessages(page.messages);
         setOldestCursor((prev) => prev || page.oldestCursor);
-        setHasMoreMessages((prev) => (olderMessages.length > 0 ? prev : page.hasMore));
+        setHasMoreMessages((prev) => (hasLoadedOlderRef.current ? prev : page.hasMore));
         const seen = getRoomLastReadCount(roomId);
         if (page.messages.length > seen) {
           setUnreadCount(page.messages.length - seen);

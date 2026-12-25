@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
+  connectFirestoreEmulator,
   doc,
   Firestore,
   getDocFromServer,
@@ -9,23 +10,39 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const isLocalhost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+const useEmulators =
+  import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true' && isLocalhost;
+
+const app = initializeApp(
+  useEmulators
+    ? {
+        apiKey: 'demo-vietsource-emulator-key',
+        authDomain: 'demo-vietsource-test.firebaseapp.com',
+        projectId: 'demo-vietsource-test',
+        appId: '1:000000000000:web:demo',
+      }
+    : firebaseConfig,
+);
 
 function createFirestoreInstance(): Firestore {
+  const dbId = useEmulators ? undefined : firebaseConfig.firestoreDatabaseId;
   try {
     // Force HTTP long-polling to avoid 10-second WebChannel streaming timeouts
     // behind corporate proxies, iframes, and ISP firewalls while targeting the
-    // explicitly provisioned named Firestore database.
+    // explicitly provisioned named Firestore database in production.
     return initializeFirestore(
       app,
       {
         experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
       },
-      firebaseConfig.firestoreDatabaseId,
+      dbId,
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return dbId ? getFirestore(app, dbId) : getFirestore(app);
   }
 }
 
@@ -33,9 +50,15 @@ export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
+
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'roarcoffee.vn@gmail.com';
 
 async function testConnection() {
+  if (useEmulators) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

@@ -1,16 +1,14 @@
-# Release Notes — VietSource Global `v4.8.0` / `v5.9.0-rc.1` (Mega Prompt 08)
+# Release Notes — VietSource Global `v4.8.0` / `v5.9.0-rc.1` (Mega Prompt 09)
 
-- **Release Decision**: **Retains `v5.9.0-rc.1` (Release Candidate)** until the final GitHub Actions CI run passes the split Playwright responsive tests and expanded 20-check business acceptance suite.
-- **Technical Semver**: `4.8.0` (aligned across `package.json`, `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/version.ts`, live Vercel `/api/version`, footer, and docs).
-- **Date**: 2026-12-25
-- **Baseline Commit Cited**: `3904cbef02524b9f91936a578d8bd89e2f7b1c35` (local container has no `.git` repo; new SHA will be recorded on GitHub sync).
+- **Release Decision**: **Retains `v5.9.0-rc.1` (Release Candidate)** until GitHub Actions passes the completed 10-viewport × VI/EN × 6-route Playwright matrix and the new `playwright-auth-e2e` Chromium emulator suite.
+- **Technical Semver**: `4.8.0` (aligned across `package.json`, `src/lib/appVersion.ts`, `server/aiSourcingHandler.ts`, `/api/health.ts`, `/api/version.ts`, footer, and docs).
+- **Date**: `2026-12-25`
+- **Baseline Commit Verified**: `5033b76a368da3331fe844ddc2866261ac252c3c` (CI run `51805885806`: **ALL 3 jobs PASS**; live Vercel deployment `Cxa42fkkqZ5D2UkAnDzAQM3KhXPN`: **VERIFIED MATCH**).
 
-## Completed in Mega Prompt 08
-1. **Playwright Responsive Timeout Resolved**: Split the monolithic 62-reload responsive test (the only 2 failures in CI run `51572649008`, 10 pass / 2 fail) into 5 independent parameterized viewport-group tests covering all 10 breakpoints (`360–1440px`), VI & EN, all public hubs + `workspace`, zero arbitrary sleeps, capped 1.5s font readiness wait, and `45s` per-group budgets.
-2. **Live Vercel Production Verified (Cold & Warm PASS)**: `https://vietsource.vercel.app/` returned `200 JSON` on `/api/health` and `/api/version`, `503 AI_DISABLED_DEMO` on `POST /api/ai/sourcing`, `404` on unknown API routes, and `200` on all static/PWA/SEO routes.
-3. **Business Acceptance Expanded (15 → 20 Checks)**: Added organization invite self-acceptance, immutable Smart Trade Room quote version with `payloadFingerprint`, cross-tenant quote injection rejection, CSV import batch + authorized rollback, and cross-tenant rollback rejection in `tests/integration/business-acceptance.ts`.
-4. **Security & Bundle Hygiene Verified**: `DIST_BUNDLE_CLEAN` (zero private keys/secrets in `dist/`), `bun audit` 0 critical / 0 high (3 moderate transitive dev/build advisories).
-5. **Commercial Safety Locks Intact**: Real payments, escrow custody, factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), and live ecosystem syncs remain disabled.
-
-## Promotion Criteria to `V5.9 Pilot Ready`
-- GitHub Actions run green across Build/Unit/Assets, JDK 25 Emulator (`50 + 20` checks), and Desktop + Mobile Playwright (all 5 split responsive viewport groups + smoke tests).
+## Completed in Mega Prompt 09
+1. **Verified CI `51805885806` & Live Vercel `Cxa42fkkqZ5D2UkAnDzAQM3KhXPN`**: All 3 prior CI jobs (TypeScript/Unit/Build/Assets, JDK 25 Firestore 50+20 checks, Playwright E2E) passed green on `5033b76a368da3331fe844ddc2866261ac252c3c`.
+2. **Complete Bilingual Responsive Matrix**: Fixed incomplete EN coverage (`414/640px` + `retail`, `rfq`, `wiki`, `workspace`). Now validates all 10 breakpoints × VI & EN × all 6 routes (120 states per browser project, `<= 4px`, no global `overflow-x: hidden`).
+3. **Strict SEO Robots Check**: Fixed public robots regex so `noindex` can never pass an `index` assertion, and confirmed private `?page=workspace` enforces `noindex, nofollow`.
+4. **Authenticated Browser E2E Suite (`playwright-auth-e2e`)**: Added isolated Auth + Firestore emulator support (strictly localhost-gated and tree-shaken out of production `dist/`) and real Google Sign-In popup Chromium workflow tests plus a new CI job.
+5. **Subscription Stability & Zero Advisories**: Fixed `MatchNotificationBell` listener re-attachment thrashing and `SmartTradeRoom` stale closure. Cleared all 3 moderate transitive dependency advisories (`bun audit --json` → `{}`).
+6. **Invitation-Only Pilot Readiness**: See `docs/FINAL_SIGN_OFF.md` for the full 13-gate acceptance table, sandbox adapter locks, and optional ROAR Coffee onboarding template.

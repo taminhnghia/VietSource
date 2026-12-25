@@ -1,5 +1,22 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Mega Prompt 09 — Final Sign-Off & Pilot Readiness) — 2026-12-25
+**Status**: Release Candidate (retains `v5.9.0-rc.1` until GitHub Actions passes the expanded full bilingual responsive matrix and new `playwright-auth-e2e` emulator job; see `docs/FINAL_SIGN_OFF.md`).
+
+### Verified
+- **GitHub Actions Run `51805885806` (commit `5033b76a368da3331fe844ddc2866261ac252c3c`)**: ALL 3 jobs passed (`typecheck-and-build`, `firestore-emulator-tests` 50+20 checks, `playwright-e2e`).
+- **Live Vercel Production Deployment (`Cxa42fkkqZ5D2UkAnDzAQM3KhXPN`)**: Confirmed matching commit `5033b76a368da3331fe844ddc2866261ac252c3c` (`state: success`, `2026-12-25T15:18:22Z`).
+
+### Fixed
+- **SEO Public Robots Assertion**: Fixed `/tests/e2e/vietsource-smoke.spec.ts` so `noindex` can never satisfy an `index` assertion (`/(?<!no)index/i` + explicit `not.toMatch(/noindex/i)`).
+- **Complete Bilingual Responsive Matrix**: Fixed incomplete English coverage across `RESPONSIVE_GROUPS` — now tests all 10 breakpoints (`360–1440px`) × both `vi`/`en` × all 6 routes (120 states per browser project, 10 independent 60s tests, strict `<= 4px`, plus desktop nav and VI↔EN UI language switching).
+- **Firestore Subscription Stability**: Stabilized `MatchNotificationBell` (`useEffect` listener deps restricted to `[authReady, uid, isAdmin]` via ref) and resolved stale closure on `olderMessages.length` in `SmartTradeRoom`.
+- **Dependency Advisories Cleared (3 Moderate → 0)**: Added targeted `overrides` (`glob: "15.0.12"`, `minimatch: "11.0.13"`) in `package.json`; `bun audit --json` now returns `{}` with `vite build` + `PWA v2.0.0` passing cleanly.
+
+### Added
+- **Authenticated Browser UI E2E Suite (`playwright-auth-e2e`)**: Added `playwright.auth.config.ts`, `tests/e2e-auth/authenticated-workflows.spec.ts`, localhost-only emulator wiring in `src/lib/firebase.ts` (confirmed tree-shaken from production `dist/`), `test:e2e:auth` script, and CI job in `.github/workflows/security-tests.yml`.
+- **Final Sign-Off Document**: Added `docs/FINAL_SIGN_OFF.md` with the 13-gate acceptance matrix and pilot onboarding checklist.
+
 ## [4.8.0] / v5.9.0-rc.1 (Mega Prompt 08 — Final Release Engineering & Pilot Launch) — 2026-12-25
 **Status**: Release Candidate (retains RC1 status pending CI re-run for the split Playwright responsive tests and 20-check business acceptance job).
 

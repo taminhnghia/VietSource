@@ -38,6 +38,10 @@ export function MatchNotificationBell({
     return window.Notification.permission;
   });
 
+  // Keep mutable UI props in a ref so parent re-renders never tear down/re-attach the Firestore listener
+  const latestUiRef = useRef({ isVi, currency, onJumpToRfq });
+  latestUiRef.current = { isVi, currency, onJumpToRfq };
+
   // Subscribe in real time to matched RFQs routed to this user's factories (or all for Admin)
   const uid = user?.uid;
   useEffect(() => {
@@ -59,17 +63,18 @@ export function MatchNotificationBell({
           window.Notification.permission === 'granted'
         ) {
           try {
-            const title = isVi
+            const { isVi: vi, currency: cur, onJumpToRfq: jump } = latestUiRef.current;
+            const title = vi
               ? `Yêu cầu báo giá mới khớp ${incoming.matchScore}% · ${incoming.supplierName}`
               : `New ${incoming.matchScore}% RFQ Match · ${incoming.supplierName}`;
-            const body = `${incoming.rfqTitle} (${incoming.targetQty.toLocaleString()} ${incoming.unit} · ${formatMoney(incoming.targetPriceUsd, currency)})`;
+            const body = `${incoming.rfqTitle} (${incoming.targetQty.toLocaleString()} ${incoming.unit} · ${formatMoney(incoming.targetPriceUsd, cur)})`;
             const n = new window.Notification(title, {
               body,
               tag: incoming.id,
             });
             n.onclick = () => {
               window.focus();
-              onJumpToRfq(incoming.rfqId);
+              jump(incoming.rfqId);
               n.close();
             };
           } catch {
@@ -80,7 +85,7 @@ export function MatchNotificationBell({
     );
 
     return () => unsub();
-  }, [authReady, uid, isAdmin, isVi, currency, onJumpToRfq]);
+  }, [authReady, uid, isAdmin]);
 
   // Auto-dismiss live push toast after 9 seconds
   useEffect(() => {
