@@ -46,6 +46,8 @@ export type ServiceAdapterId =
   | 'notifications'
   | 'file_storage'
   | 'cdn'
+  | 'domain_dns'
+  | 'vercel_deployment'
   | 'maps'
   | 'search'
   | 'analytics'
@@ -58,7 +60,9 @@ export type ServiceAdapterId =
   | 'nexo_one'
   | 'vinaoffice'
   | 'socivi'
-  | 'bizbox';
+  | 'bizbox'
+  | 'roar_coffee'
+  | 'tim_tech_hub';
 
 export interface ServiceRetryPolicy {
   maxRetries: number;
@@ -112,6 +116,7 @@ export interface ServiceAdapterConfig {
   defaultState: 'sandbox_ready' | 'not_configured' | 'disabled';
   docsUrl: string;
   ecosystemId?: EcosystemAdapterId;
+  dependencies?: ServiceAdapterId[];
 }
 
 export interface AdapterProbeResult {
@@ -428,6 +433,58 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'bizbox',
+    dependencies: ['auth', 'database', 'webhooks'],
+  },
+  domain_dns: {
+    id: 'domain_dns',
+    displayName: 'Domain & DNS (TLS / SPF / DKIM)',
+    category: 'core',
+    requiredInProduction: ['APP_URL'],
+    optionalEnvVars: ['PRIMARY_DOMAIN', 'DNS_PROVIDER'],
+    supportsIdempotency: false,
+    retryPolicy: { maxRetries: 1, backoffMs: 500 },
+    defaultState: 'not_configured',
+    docsUrl: 'https://vercel.com/docs/projects/domains',
+    dependencies: ['vercel_deployment'],
+  },
+  vercel_deployment: {
+    id: 'vercel_deployment',
+    displayName: 'Vercel Hosting & Serverless API',
+    category: 'core',
+    requiredInProduction: ['VERCEL_ENV'],
+    optionalEnvVars: ['VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL'],
+    supportsIdempotency: false,
+    retryPolicy: { maxRetries: 2, backoffMs: 800 },
+    defaultState: 'sandbox_ready',
+    docsUrl: 'https://vercel.com/docs',
+    dependencies: ['cdn'],
+  },
+  roar_coffee: {
+    id: 'roar_coffee',
+    displayName: 'ROAR Coffee (Pilot Supplier)',
+    category: 'ecosystem',
+    requiredInProduction: ['ROAR_COFFEE_BASE_URL', 'ROAR_COFFEE_API_KEY'],
+    optionalEnvVars: ['VITE_FLAG_ROAR_COFFEE'],
+    commercialLockFlag: 'ROAR_COFFEE_LIVE_ENABLED',
+    supportsIdempotency: true,
+    retryPolicy: ECOSYSTEM_ADAPTERS.roar_coffee.retryPolicy,
+    defaultState: 'sandbox_ready',
+    docsUrl: 'https://vietsource.vercel.app/?page=wiki',
+    ecosystemId: 'roar_coffee',
+    dependencies: ['auth', 'database', 'webhooks'],
+  },
+  tim_tech_hub: {
+    id: 'tim_tech_hub',
+    displayName: 'TIM TECH HUB (Governance & Ops)',
+    category: 'ecosystem',
+    requiredInProduction: ['TIM_TECH_HUB_BASE_URL', 'TIM_TECH_HUB_API_KEY'],
+    optionalEnvVars: ['WEBHOOK_SIGNING_SECRET'],
+    commercialLockFlag: 'TIM_TECH_HUB_LIVE_ENABLED',
+    supportsIdempotency: true,
+    retryPolicy: { maxRetries: 3, backoffMs: 1200 },
+    defaultState: 'sandbox_ready',
+    docsUrl: 'https://vietsource.vercel.app/?page=wiki',
+    dependencies: ['auth', 'database', 'error_monitoring', 'webhooks'],
   },
 };
 

@@ -57,6 +57,7 @@ import {
   transitionPilotFeedbackStatus,
 } from '../services/pilotFeedbackService';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
+import { ProductionSetupWizard } from './ProductionSetupWizard';
 
 interface MarketPilotCenterProps {
   lang: LangCode;
@@ -103,7 +104,7 @@ export function MarketPilotCenter({
   const isVi = lang === 'vi';
   const isSignedIn = Boolean(currentUid && currentUid !== 'demo');
 
-  const [activeView, setActiveView] = useState<'targets' | 'lifecycle' | 'safety' | 'adapters' | 'feedback'>('targets');
+  const [activeView, setActiveView] = useState<'targets' | 'lifecycle' | 'safety' | 'adapters' | 'setup' | 'feedback'>('targets');
   const [cohortOnly, setCohortOnly] = useState(false);
   const [syncHistory, setSyncHistory] = useState<EcosystemSyncResult[]>(() => getEcosystemSyncHistory());
   const [healthMsg, setHealthMsg] = useState<string | null>(null);
@@ -391,7 +392,8 @@ export function MarketPilotCenter({
             { id: 'targets', vi: 'Mục tiêu Pilot', en: 'Pilot Targets' },
             { id: 'lifecycle', vi: '19 bước Nghiệp vụ', en: '19-Stage Lifecycle' },
             { id: 'safety', vi: 'Khóa An toàn & Flags', en: 'Safety & Flags' },
-            { id: 'adapters', vi: 'Sức khỏe Hệ sinh thái', en: 'Ecosystem Health' },
+            { id: 'adapters', vi: 'Trung tâm Dịch vụ (23)', en: 'Service Center (23)' },
+            { id: 'setup', vi: 'Setup Wizard (10 bước)', en: 'Setup Wizard (10 Steps)' },
             { id: 'feedback', vi: 'Báo lỗi & Phản hồi', en: 'Pilot Feedback' },
           ] as const
         ).map((tab) => (
@@ -926,6 +928,18 @@ export function MarketPilotCenter({
             </div>
           )}
         </div>
+      )}
+
+      {activeView === 'setup' && (
+        isAdmin ? (
+          <ProductionSetupWizard lang={lang} adminScopeKey={currentUid || 'admin'} />
+        ) : (
+          <div className="p-6 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            {isVi
+              ? 'Trình hướng dẫn Cấu hình Production (10 bước) chỉ dành cho Quản trị viên Hệ thống (Admin).'
+              : 'The 10-step Production Setup Wizard is restricted to verified Platform Administrators.'}
+          </div>
+        )
       )}
     </section>
   );

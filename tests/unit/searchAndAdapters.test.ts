@@ -87,10 +87,10 @@ describe('Multi-Facet Marketplace Filtering, Pagination & Saved Searches', () =>
   });
 });
 
-describe('Configuration-Ready Service Adapters (All 19 Services)', () => {
-  it('registers all 19 required platform and ecosystem adapters', () => {
+describe('Configuration-Ready Service Adapters (All 23 Canonical Services)', () => {
+  it('registers all 23 reconciled platform and TIM ecosystem adapters', () => {
     const adapters = listServiceAdapters();
-    expect(adapters.length).toBe(19);
+    expect(adapters.length).toBe(23);
     const ids = adapters.map((a) => a.id);
     for (const req of [
       'auth',
@@ -99,6 +99,8 @@ describe('Configuration-Ready Service Adapters (All 19 Services)', () => {
       'notifications',
       'file_storage',
       'cdn',
+      'domain_dns',
+      'vercel_deployment',
       'maps',
       'search',
       'analytics',
@@ -112,6 +114,8 @@ describe('Configuration-Ready Service Adapters (All 19 Services)', () => {
       'vinaoffice',
       'socivi',
       'bizbox',
+      'roar_coffee',
+      'tim_tech_hub',
     ]) {
       expect(ids).toContain(req);
     }

@@ -26,6 +26,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 async function runBusinessAcceptanceSuite() {
@@ -250,6 +251,69 @@ async function runBusinessAcceptanceSuite() {
     await step(23, 'Cross-tenant supplier denied organizations ownerUid list query', () =>
       assertFails(
         getDocs(query(collection(supplierDb, 'organizations'), where('ownerUid', '==', 'buyerOrg1'))),
+      ));
+    await step(24, 'Atomic writeBatch creates organization + owner membership via getAfter()', async () => {
+      const batch = writeBatch(buyerDb);
+      batch.set(doc(buyerDb, 'organizations', 'org_atomic_1'), {
+        id: 'org_atomic_1',
+        ownerUid: 'buyerOrg1',
+        name: 'Atomic Batch Export Org',
+        orgType: 'buyer_enterprise',
+        country: 'Vietnam',
+        verificationStatus: 'unverified_demo',
+        status: 'active',
+        departments: ['Procurement'],
+        branches: ['HQ'],
+        memberUids: ['buyerOrg1'],
+        approvalThresholdUsd: 10000,
+        budgetTotalUsd: 100000,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(buyerDb, 'organizations', 'org_atomic_1', 'members', 'buyerOrg1'), {
+        email: 'buyer1@pilot.test',
+        role: 'owner',
+        status: 'active',
+        memberUid: 'buyerOrg1',
+        acceptedAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      });
+      await assertSucceeds(batch.commit());
+    });
+    await step(25, 'Owner blocked from self-escalating org verificationStatus or reassigning ownerUid', async () => {
+      await assertFails(
+        updateDoc(doc(buyerDb, 'organizations', 'org_atomic_1'), {
+          verificationStatus: 'verified',
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(buyerDb, 'organizations', 'org_atomic_1'), {
+          ownerUid: 'supOrg1',
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+    await step(26, 'Revoked member cannot read org or member record via email fallback or list query', async () => {
+      await assertSucceeds(
+        updateDoc(doc(buyerDb, 'organizations', 'org_pilot_1', 'members', 'mem_staff1'), {
+          status: 'revoked',
+        }),
+      );
+      await assertFails(getDoc(doc(staffDb, 'organizations', 'org_pilot_1')));
+      await assertFails(getDoc(doc(staffDb, 'organizations', 'org_pilot_1', 'members', 'mem_staff1')));
+      const snap = await assertSucceeds(
+        getDocs(query(collection(staffDb, 'organizations'), where('memberUids', 'array-contains', 'staffOrg1'))),
+      );
+      if (!snap.empty) {
+        throw new Error(`Revoked member must see 0 organizations, got ${snap.size}`);
+      }
+    });
+    await step(27, 'Non-owner cannot escalate own or peer role inside org members', () =>
+      assertFails(
+        updateDoc(doc(supplierDb, 'organizations', 'org_atomic_1', 'members', 'buyerOrg1'), {
+          role: 'viewer',
+        }),
       ));
 
     const passed = results.filter((r) => r.ok).length;

@@ -238,10 +238,19 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     });
   });
 
-  test.afterEach(async ({}, testInfo) => {
+  test.afterEach(async ({ page }, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
+      const currentUrl = page.url();
+      const errBanner = await page
+        .getByTestId('enterprise-error')
+        .textContent({ timeout: 500 })
+        .catch(() => null);
+      const noticeBanner = await page
+        .getByTestId('enterprise-notice')
+        .textContent({ timeout: 500 })
+        .catch(() => null);
       console.error(
-        `[E2E fail] ${testInfo.title} — status=${testInfo.status} error=${testInfo.error?.message ?? 'unknown'}`,
+        `[E2E fail] ${testInfo.title} — status=${testInfo.status} url=${currentUrl} enterpriseError=${errBanner ?? 'none'} enterpriseNotice=${noticeBanner ?? 'none'} error=${testInfo.error?.message ?? 'unknown'}`,
       );
     } else {
       console.log(`[E2E pass] ${testInfo.title}`);

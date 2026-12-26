@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, googleProvider } from '../lib/firebase';
 import { clampString, handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { clearPrivateRuntimeCaches, clearUserLocalState } from '../lib/sessionCleanup';
 import { UserProfile } from '../types';
 
 interface AuthContextValue {
@@ -130,6 +131,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await firebaseSignOut(auth);
+    clearUserLocalState();
+    await clearPrivateRuntimeCaches();
     setProfile(null);
     setIsAdminGrant(false);
   };

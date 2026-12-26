@@ -43,7 +43,7 @@ interface EnterpriseCenterProps {
 }
 
 export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenterProps) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const isVi = lang === 'vi';
   const [subTab, setSubTab] = useState<'org' | 'procurement' | 'scorecard' | 'import' | 'ecosystem'>('org');
   const [orgs, setOrgs] = useState<EnterpriseOrganization[]>([]);
@@ -156,9 +156,18 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
     }
     setCreatingOrg(true);
     try {
+      const ownerEmail = (user.email || profile?.email || '').trim();
+      if (!ownerEmail.includes('@')) {
+        setErrorMsg(
+          isVi
+            ? 'Nhà cung cấp đăng nhập chưa cung cấp email xác thực. Vui lòng dùng tài khoản Google có email để tạo tổ chức.'
+            : 'Your sign-in provider did not expose a verified email address. Please sign in with a verified Google email to create an organization.',
+        );
+        return;
+      }
       const id = await createEnterpriseOrg({
         ownerUid: user.uid,
-        ownerEmail: user.email || undefined,
+        ownerEmail,
         name: orgName,
         orgType,
         country: orgCountry,

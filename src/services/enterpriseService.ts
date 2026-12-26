@@ -7,6 +7,7 @@ import {
   serverTimestamp,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { SupplierStorefront } from '../types';
@@ -294,14 +295,22 @@ export async function createEnterpriseOrg(params: {
   approvalThresholdUsd?: number;
   budgetTotalUsd?: number;
 }): Promise<string> {
+  const normalizedOwnerEmail = (params.ownerEmail || '').trim().toLowerCase().slice(0, 180);
+  if (normalizedOwnerEmail.length < 5 || !normalizedOwnerEmail.includes('@')) {
+    throw new Error(
+      'ORG_OWNER_EMAIL_REQUIRED: Your sign-in provider must expose a verified email address before creating an organization.',
+    );
+  }
   const id = safeId('org');
-  await setDoc(doc(db, 'organizations', id), {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'organizations', id), {
     id,
     ownerUid: params.ownerUid,
     name: params.name.trim().slice(0, 160),
     orgType: params.orgType,
     country: params.country.trim().slice(0, 80),
     verificationStatus: 'unverified_demo',
+    status: 'active',
     departments: params.departments.filter(Boolean).slice(0, 20),
     branches: params.branches.filter(Boolean).slice(0, 20),
     memberUids: [params.ownerUid],
@@ -310,18 +319,15 @@ export async function createEnterpriseOrg(params: {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  // Persist explicit owner membership record for complete RBAC auditability
-  const normalizedOwnerEmail = (params.ownerEmail || '').trim().toLowerCase().slice(0, 180);
-  if (normalizedOwnerEmail.length >= 5) {
-    await setDoc(doc(db, 'organizations', id, 'members', params.ownerUid), {
-      email: normalizedOwnerEmail,
-      role: 'owner',
-      status: 'active',
-      memberUid: params.ownerUid,
-      acceptedAt: serverTimestamp(),
-      createdAt: serverTimestamp(),
-    });
-  }
+  batch.set(doc(db, 'organizations', id, 'members', params.ownerUid), {
+    email: normalizedOwnerEmail,
+    role: 'owner',
+    status: 'active',
+    memberUid: params.ownerUid,
+    acceptedAt: serverTimestamp(),
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
   return id;
 }
 

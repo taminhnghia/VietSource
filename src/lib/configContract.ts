@@ -30,6 +30,8 @@ export const ENV_ALIASES: Readonly<Record<string, readonly string[]>> = {
   VINAOFFICE_LIVE_ENABLED: [],
   SOCIVI_LIVE_ENABLED: [],
   BIZBOX_LIVE_ENABLED: [],
+  ROAR_COFFEE_LIVE_ENABLED: [],
+  TIM_TECH_HUB_LIVE_ENABLED: [],
 };
 
 export const SERVER_COMMERCIAL_LOCK_FLAGS = [
@@ -43,9 +45,22 @@ export const SERVER_COMMERCIAL_LOCK_FLAGS = [
   'VINAOFFICE_LIVE_ENABLED',
   'SOCIVI_LIVE_ENABLED',
   'BIZBOX_LIVE_ENABLED',
+  'ROAR_COFFEE_LIVE_ENABLED',
+  'TIM_TECH_HUB_LIVE_ENABLED',
 ] as const;
 
 export type ServerCommercialLockFlag = (typeof SERVER_COMMERCIAL_LOCK_FLAGS)[number];
+
+export type AppRuntimeMode = 'demo' | 'production';
+
+/**
+ * Resolves strict runtime mode isolating Demo data from Production databases.
+ * Defaults safely to 'demo' unless APP_RUNTIME_MODE='production' is explicitly set server-side.
+ */
+export function resolveRuntimeMode(env: EnvRecord): AppRuntimeMode {
+  const raw = (env.APP_RUNTIME_MODE || '').trim().toLowerCase();
+  return raw === 'production' ? 'production' : 'demo';
+}
 
 export type EnvRecord = Readonly<Record<string, string | undefined>>;
 

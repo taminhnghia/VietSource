@@ -2333,7 +2333,7 @@ service cloud.firestore {
         && incoming().keys().hasOnly([
           'id', 'ownerUid', 'name', 'orgType', 'country', 'verificationStatus',
           'departments', 'branches', 'memberUids', 'approvalThresholdUsd', 'budgetTotalUsd',
-          'createdAt', 'updatedAt'
+          'status', 'createdAt', 'updatedAt'
         ])
         && incoming().id == orgId
         && incoming().ownerUid == request.auth.uid
@@ -2341,6 +2341,7 @@ service cloud.firestore {
         && isValidOrgType(incoming().orgType)
         && incoming().country is string && incoming().country.size() >= 2 && incoming().country.size() <= 80
         && (incoming().verificationStatus == 'unverified_demo' || isAdmin())
+        && (!('status' in incoming()) || incoming().status == 'active' || isAdmin())
         && incoming().departments is list && incoming().departments.size() <= 20
         && incoming().branches is list && incoming().branches.size() <= 20
         && (!('memberUids' in incoming()) || (incoming().memberUids is list && incoming().memberUids.size() <= 50 && request.auth.uid in incoming().memberUids))
@@ -2356,6 +2357,7 @@ service cloud.firestore {
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && (incoming().verificationStatus == existing().verificationStatus || isAdmin())
+        && (!('status' in incoming()) || (('status' in existing()) && incoming().status == existing().status) || isAdmin())
         && (!('memberUids' in incoming()) || (incoming().memberUids is list && incoming().memberUids.size() <= 50 && existing().ownerUid in incoming().memberUids))
         && incoming().updatedAt == request.time;
 
@@ -2364,13 +2366,17 @@ service cloud.firestore {
       match /members/{memberId} {
         allow get, list: if isSignedIn() && isValidId(orgId) && (
           isOrgActiveMember(get(/databases/$(database)/documents/organizations/$(orgId)).data)
-          || (isVerifiedUser() && resource.data.email == request.auth.token.email)
+          || (
+            isVerifiedUser()
+            && resource.data.email == request.auth.token.email
+            && resource.data.status != 'revoked'
+          )
         );
 
         allow create: if isVerifiedUser()
           && isValidId(orgId) && isValidId(memberId)
           && (
-            get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+            getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
             || isAdmin()
           )
           && isValidOrgRole(incoming().role)
