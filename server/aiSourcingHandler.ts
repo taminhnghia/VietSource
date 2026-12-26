@@ -1,8 +1,18 @@
 import { GoogleGenAI } from '@google/genai';
+import {
+  APP_CODENAME,
+  APP_RELEASE_DATE,
+  APP_VERSION,
+  buildCanonicalHealthPayload,
+  buildCanonicalVersionPayload,
+  isConfiguredValue,
+  isServerCommercialLockEnabled,
+  parseStrictBoolean,
+  redactDiagnosticText,
+  resolveCanonicalEnv,
+} from '../src/lib/configContract';
 
-export const APP_VERSION = '4.8.0';
-export const APP_RELEASE_DATE = '23/12/2026';
-export const APP_CODENAME = 'Vietnam Global Sourcing & Trade Operating System (V5.9 RC1)';
+export { APP_VERSION, APP_RELEASE_DATE, APP_CODENAME };
 
 export const ALLOWED_CATEGORIES = [
   'agri_coffee',
@@ -151,8 +161,8 @@ export function resolveConfiguredAiModel(): AllowedAiModel {
 }
 
 export function isPaidAiEnabled(): boolean {
-  // Strictly disabled by default in public demo deployments unless explicitly opted in.
-  return process.env.AI_ENABLED === 'true';
+  // Strictly disabled by default in public demo deployments unless explicitly opted in server-side.
+  return isServerCommercialLockEnabled(process.env, 'AI_ENABLED');
 }
 
 function isStrictBoundedString(val: unknown, maxLen: number): val is string {
@@ -234,9 +244,9 @@ export function validateAiSourcingOutput(raw: unknown): ValidatedSourcingBrief |
 
 export function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  if (!isConfiguredValue(apiKey)) return null;
   return new GoogleGenAI({
-    apiKey,
+    apiKey: apiKey!,
     httpOptions: {
       headers: { 'User-Agent': 'aistudio-build' },
     },
@@ -244,32 +254,14 @@ export function getGeminiClient(): GoogleGenAI | null {
 }
 
 export function buildHealthPayload() {
-  return {
-    status: 'ok',
-    service: 'VietSource Global API',
-    version: APP_VERSION,
-    releaseDate: APP_RELEASE_DATE,
-    environment:
-      process.env.APP_ENV || process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
-    aiEnabledFlag: isPaidAiEnabled(),
-    aiSourcingConfigured: isPaidAiEnabled() && Boolean(getGeminiClient()),
-    aiModelConfigured: resolveConfiguredAiModel(),
-    aiAuthRequired: process.env.AI_ALLOW_ANONYMOUS !== 'true',
-    aiEmailVerificationRequired: process.env.AI_REQUIRE_VERIFIED_EMAIL === 'true',
+  return buildCanonicalHealthPayload(process.env, {
     quotaStoreDistributed: activeQuotaStore.isDistributed,
-    paymentsMode: 'sandbox_disabled',
-    timestamp: new Date().toISOString(),
-  };
+    aiModelOverride: resolveConfiguredAiModel(),
+  });
 }
 
 export function buildVersionPayload() {
-  return {
-    version: `v${APP_VERSION}`,
-    semver: APP_VERSION,
-    releaseDate: APP_RELEASE_DATE,
-    codename: APP_CODENAME,
-    releaseCandidate: 'v5.9.0-rc.1',
-  };
+  return buildCanonicalVersionPayload();
 }
 
 export async function verifyOptionalFirebaseBearerToken(
@@ -366,8 +358,10 @@ export async function handleAiSourcingRequest(params: {
     };
   }
 
-  const allowAnonymous = process.env.AI_ALLOW_ANONYMOUS === 'true';
-  const requireVerifiedEmail = process.env.AI_REQUIRE_VERIFIED_EMAIL === 'true';
+  const allowAnonResolved = resolveCanonicalEnv(process.env, 'AI_ALLOW_ANONYMOUS');
+  const requireVerifiedResolved = resolveCanonicalEnv(process.env, 'AI_REQUIRE_VERIFIED_EMAIL');
+  const allowAnonymous = parseStrictBoolean(allowAnonResolved.value, false);
+  const requireVerifiedEmail = parseStrictBoolean(requireVerifiedResolved.value, true);
   const tokenInfo = await verifyOptionalFirebaseBearerToken(params.authHeader);
 
   if (!allowAnonymous && !tokenInfo.authenticated) {
@@ -503,7 +497,7 @@ export async function handleAiSourcingRequest(params: {
     };
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Upstream AI error';
-    console.error('[aiSourcingHandler] error:', msg);
+    console.error('[aiSourcingHandler] error:', redactDiagnosticText(msg));
     const isTimeout = msg === 'AI_REQUEST_TIMEOUT';
     return {
       status: isTimeout ? 504 : 502,

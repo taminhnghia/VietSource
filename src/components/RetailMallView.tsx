@@ -7,7 +7,6 @@ import {
   Layers,
   ShieldCheck,
   ShoppingBag,
-  Star,
   Trash2,
   Truck,
   Users,
@@ -66,15 +65,6 @@ const CATEGORIES: ProductCategory[] = [
   'cnc_electronics',
   'ceramics_craft',
 ];
-
-function getQuickMetrics(id: string) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) % 997;
-  return {
-    sold: 320 + (hash % 1800),
-    rating: (4.8 + (hash % 2) * 0.1).toFixed(1),
-  };
-}
 
 export function RetailMallView({
   products,
@@ -374,7 +364,6 @@ export function RetailMallView({
 
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
             {retailItems.slice(0, visibleCount).map((product) => {
-              const m = getQuickMetrics(product.id);
               const refListPrice = product.retailPriceUsd * 1.38;
               return (
                 <article
@@ -421,14 +410,21 @@ export function RetailMallView({
                           {product.title}
                         </button>
                       </h2>
-                      <div className="flex flex-wrap items-center gap-x-1.5 text-[10px] sm:text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600">
-                          <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-                          {m.rating}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-xs text-slate-600">
+                        <span className="font-mono-num font-medium text-slate-700">
+                          {isVi
+                            ? `Giao: ${product.leadTimeDays} ${t.daysUnit}`
+                            : `Lead: ${product.leadTimeDays} ${t.daysUnit}`}
                         </span>
                         <span className="text-slate-300">|</span>
-                        <span className="font-mono-num">
-                          {isVi ? `Đã bán ${m.sold}+` : `${m.sold}+ sold`}
+                        <span>
+                          {product.sampleAvailable
+                            ? isVi
+                              ? 'Có hàng mẫu'
+                              : 'Sample Ready'
+                            : isVi
+                              ? 'Danh mục mẫu'
+                              : 'Catalog Demo'}
                         </span>
                       </div>
                       <p className="hidden sm:inline-flex text-xs text-emerald-700 items-center gap-1 pt-0.5">

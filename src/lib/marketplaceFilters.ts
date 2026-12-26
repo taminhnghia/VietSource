@@ -59,15 +59,30 @@ export function filterAndPaginateProducts(
   const filtered = products.filter((p) => {
     if (category && category !== 'all' && p.category !== category) return false;
     if (normProvince && !normalizeSearchText(p.supplierProvince).includes(normProvince)) return false;
-    if (typeof maxMoq === 'number' && maxMoq > 0 && p.moq > maxMoq) return false;
-    const unitPrice = p.tier1PriceUsd || p.retailPriceUsd || 0;
-    if (typeof minPriceUsd === 'number' && minPriceUsd > 0 && unitPrice < minPriceUsd) return false;
-    if (typeof maxPriceUsd === 'number' && maxPriceUsd > 0 && unitPrice > maxPriceUsd) return false;
-    if (typeof maxLeadTimeDays === 'number' && maxLeadTimeDays > 0 && p.leadTimeDays > maxLeadTimeDays) {
+    if (typeof maxMoq === 'number' && Number.isFinite(maxMoq) && maxMoq > 0 && p.moq > maxMoq) {
+      return false;
+    }
+    const rawUnitPrice = p.tier1PriceUsd || p.retailPriceUsd || p.fobPriceMinUsd || 0;
+    const hasPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice > 0;
+    if (typeof minPriceUsd === 'number' && Number.isFinite(minPriceUsd) && minPriceUsd > 0) {
+      if (!hasPrice || rawUnitPrice < minPriceUsd) return false;
+    }
+    if (typeof maxPriceUsd === 'number' && Number.isFinite(maxPriceUsd) && maxPriceUsd > 0) {
+      if (!hasPrice || rawUnitPrice > maxPriceUsd) return false;
+    }
+    if (
+      typeof maxLeadTimeDays === 'number' &&
+      Number.isFinite(maxLeadTimeDays) &&
+      maxLeadTimeDays > 0 &&
+      p.leadTimeDays > maxLeadTimeDays
+    ) {
       return false;
     }
     if (oemOnly && !p.oemAvailable) return false;
-    if (verifiedOnly && verifiedSupplierIds && !verifiedSupplierIds.has(p.supplierId)) return false;
+    // Fail closed: if verifiedOnly is requested and the verified supplier set is unavailable, return no unverified rows
+    if (verifiedOnly && (!verifiedSupplierIds || !verifiedSupplierIds.has(p.supplierId))) {
+      return false;
+    }
     if (normCert && !p.certifications.some((c) => normalizeSearchText(c).includes(normCert))) {
       return false;
     }
@@ -87,15 +102,34 @@ export function filterAndPaginateProducts(
   });
 
   const sorted = [...filtered];
-  const priceOf = (p: ProductListing) => p.tier1PriceUsd || p.retailPriceUsd || 0;
-  if (sortBy === 'price_asc') sorted.sort((a, b) => priceOf(a) - priceOf(b));
-  else if (sortBy === 'price_desc') sorted.sort((a, b) => priceOf(b) - priceOf(a));
-  else if (sortBy === 'moq_asc') sorted.sort((a, b) => a.moq - b.moq);
+  const priceOf = (p: ProductListing) => {
+    const val = p.tier1PriceUsd || p.retailPriceUsd || p.fobPriceMinUsd || 0;
+    return Number.isFinite(val) && val > 0 ? val : null;
+  };
+  if (sortBy === 'price_asc') {
+    sorted.sort((a, b) => {
+      const pa = priceOf(a);
+      const pb = priceOf(b);
+      if (pa === null && pb === null) return 0;
+      if (pa === null) return 1;
+      if (pb === null) return -1;
+      return pa - pb;
+    });
+  } else if (sortBy === 'price_desc') {
+    sorted.sort((a, b) => {
+      const pa = priceOf(a);
+      const pb = priceOf(b);
+      if (pa === null && pb === null) return 0;
+      if (pa === null) return 1;
+      if (pb === null) return -1;
+      return pb - pa;
+    });
+  } else if (sortBy === 'moq_asc') sorted.sort((a, b) => a.moq - b.moq);
   else if (sortBy === 'lead_time_asc') sorted.sort((a, b) => a.leadTimeDays - b.leadTimeDays);
 
-  const safePageSize = Math.max(1, Math.min(100, Math.floor(pageSize)));
+  const safePageSize = Number.isFinite(pageSize) ? Math.max(1, Math.min(100, Math.floor(pageSize))) : 24;
   const totalPages = Math.max(1, Math.ceil(sorted.length / safePageSize));
-  const safePage = Math.max(1, Math.min(totalPages, Math.floor(page)));
+  const safePage = Number.isFinite(page) ? Math.max(1, Math.min(totalPages, Math.floor(page))) : 1;
   const start = (safePage - 1) * safePageSize;
 
   return {
@@ -153,6 +187,12 @@ export function filterSuppliersByCriteria(
 const SAVED_SEARCHES_KEY = 'vietsource_saved_searches_v1';
 const MAX_SAVED_SEARCHES = 12;
 
+function resolveSavedSearchesStorageKey(scopeKey?: string): string {
+  if (!scopeKey || !scopeKey.trim()) return SAVED_SEARCHES_KEY;
+  const safeScope = scopeKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  return `${SAVED_SEARCHES_KEY}:${safeScope}`;
+}
+
 export function sanitizeSavedSearchList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -170,11 +210,14 @@ export function sanitizeSavedSearchList(raw: unknown): string[] {
   return out;
 }
 
-export function loadSavedSearches(storage?: Pick<Storage, 'getItem'>): string[] {
+export function loadSavedSearches(
+  storage?: Pick<Storage, 'getItem'>,
+  scopeKey?: string,
+): string[] {
   try {
     const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
     if (!store) return [];
-    const raw = store.getItem(SAVED_SEARCHES_KEY);
+    const raw = store.getItem(resolveSavedSearchesStorageKey(scopeKey));
     if (!raw) return [];
     return sanitizeSavedSearchList(JSON.parse(raw));
   } catch {
@@ -185,14 +228,15 @@ export function loadSavedSearches(storage?: Pick<Storage, 'getItem'>): string[] 
 export function saveSearchQuery(
   query: string,
   storage?: Pick<Storage, 'getItem' | 'setItem'>,
+  scopeKey?: string,
 ): string[] {
   const cleaned = query.replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (cleaned.length < 2) return loadSavedSearches(storage);
-  const existing = loadSavedSearches(storage);
+  if (cleaned.length < 2) return loadSavedSearches(storage, scopeKey);
+  const existing = loadSavedSearches(storage, scopeKey);
   const next = sanitizeSavedSearchList([cleaned, ...existing]);
   try {
     const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
-    store?.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+    store?.setItem(resolveSavedSearchesStorageKey(scopeKey), JSON.stringify(next));
   } catch {
     // Ignore quota/private-mode storage errors safely
   }
@@ -202,12 +246,15 @@ export function saveSearchQuery(
 export function removeSavedSearch(
   query: string,
   storage?: Pick<Storage, 'getItem' | 'setItem'>,
+  scopeKey?: string,
 ): string[] {
   const target = normalizeSearchText(query);
-  const next = loadSavedSearches(storage).filter((item) => normalizeSearchText(item) !== target);
+  const next = loadSavedSearches(storage, scopeKey).filter(
+    (item) => normalizeSearchText(item) !== target,
+  );
   try {
     const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
-    store?.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+    store?.setItem(resolveSavedSearchesStorageKey(scopeKey), JSON.stringify(next));
   } catch {
     // Ignore quota/private-mode storage errors safely
   }

@@ -14,6 +14,7 @@ export default defineConfig({
   },
   reporter: [
     ['list'],
+    ['json', { outputFile: 'playwright-auth-report/results.json' }],
     ['html', { open: 'never', outputFolder: 'playwright-auth-report' }],
   ],
   use: {

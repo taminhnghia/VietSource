@@ -605,6 +605,7 @@ export default function App() {
           {activePage === 'b2b' && (
             <B2BMarketplaceView
               products={products}
+              suppliers={suppliers}
               lang={lang}
               currency={currency}
               t={t}

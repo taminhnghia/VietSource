@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Banknote,
+  Bookmark,
   BookmarkPlus,
   Box,
   Calculator,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Container,
   Eye,
   FileCheck2,
@@ -20,16 +23,24 @@ import {
   SlidersHorizontal,
   TrendingUp,
   Truck,
+  X,
 } from 'lucide-react';
-import { CurrencyCode, LangCode, ProductCategory, ProductListing } from '../types';
+import { CurrencyCode, LangCode, ProductCategory, ProductListing, SupplierStorefront } from '../types';
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { HERO_IMAGE } from '../data/seedCatalog';
 import { SafeImage } from './SafeImage';
 import { CompanyLogoBadge } from './CompanyLogoBadge';
-import { matchesGlobalQuery } from '../lib/globalSearch';
+import {
+  filterAndPaginateProducts,
+  loadSavedSearches,
+  removeSavedSearch,
+  saveSearchQuery,
+  type ProductFilterCriteria,
+} from '../lib/marketplaceFilters';
 
 interface B2BMarketplaceViewProps {
   products: ProductListing[];
+  suppliers?: SupplierStorefront[];
   lang: LangCode;
   currency: CurrencyCode;
   t: Dictionary;
@@ -74,6 +85,7 @@ const CATEGORIES: ProductCategory[] = [
 
 export function B2BMarketplaceView({
   products,
+  suppliers = [],
   lang,
   currency,
   t,
@@ -107,31 +119,145 @@ export function B2BMarketplaceView({
   onSaveToSourcingBoard,
 }: B2BMarketplaceViewProps) {
   const isVi = lang === 'vi';
-  const [visibleCount, setVisibleCount] = useState(18);
+  const PAGE_SIZE = 18;
+  const [showFilters, setShowFilters] = useState(false);
+  const [provinceFilter, setProvinceFilter] = useState('');
+  const [portFilter, setPortFilter] = useState('');
+  const [certFilter, setCertFilter] = useState('');
+  const [maxMoqFilter, setMaxMoqFilter] = useState('');
+  const [minPriceFilter, setMinPriceFilter] = useState('');
+  const [maxPriceFilter, setMaxPriceFilter] = useState('');
+  const [maxLeadFilter, setMaxLeadFilter] = useState('');
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<NonNullable<ProductFilterCriteria['sortBy']>>('relevance');
+  const [page, setPage] = useState(1);
+  const [savedSearches, setSavedSearches] = useState<string[]>(() => loadSavedSearches());
+  const [activeSavedQuery, setActiveSavedQuery] = useState<string>('');
+
+  const effectiveQuery = activeSavedQuery || searchQuery;
 
   useEffect(() => {
-    setVisibleCount(18);
-  }, [selectedCategory, oemOnly, searchQuery]);
+    setPage(1);
+    if (searchQuery.trim()) setActiveSavedQuery('');
+  }, [
+    selectedCategory,
+    oemOnly,
+    searchQuery,
+    provinceFilter,
+    portFilter,
+    certFilter,
+    maxMoqFilter,
+    minPriceFilter,
+    maxPriceFilter,
+    maxLeadFilter,
+    verifiedOnly,
+    sortBy,
+  ]);
 
-  const filtered = products.filter((p) => {
-    if (p.channel === 'retail') return false;
-    if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-    if (oemOnly && !p.oemAvailable) return false;
-    if (searchQuery.trim()) {
-      return matchesGlobalQuery(searchQuery, [
-        p.title,
-        p.supplierName,
-        p.hsCode,
-        p.supplierProvince,
-        p.fobPort,
-        p.specsSummary,
-        CATEGORY_LABELS.vi[p.category],
-        CATEGORY_LABELS.en[p.category],
-        ...p.certifications,
-      ]);
-    }
-    return true;
-  });
+  const b2bProducts = useMemo(
+    () => products.filter((p) => p.channel !== 'retail'),
+    [products],
+  );
+
+  const provinceOptions = useMemo(
+    () => Array.from(new Set(b2bProducts.map((p) => p.supplierProvince).filter(Boolean))).sort(),
+    [b2bProducts],
+  );
+  const portOptions = useMemo(
+    () => Array.from(new Set(b2bProducts.map((p) => p.fobPort).filter(Boolean))).sort(),
+    [b2bProducts],
+  );
+  const certOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(b2bProducts.flatMap((p) => p.certifications || []).filter(Boolean)),
+      )
+        .sort()
+        .slice(0, 20),
+    [b2bProducts],
+  );
+
+  const verifiedSupplierIds = useMemo(() => {
+    if (!suppliers.length) return undefined;
+    return new Set(suppliers.filter((s) => s.status === 'verified').map((s) => s.id));
+  }, [suppliers]);
+
+  const parsePositiveNumber = (raw: string): number | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+
+  const activeFilterCount = [
+    provinceFilter,
+    portFilter,
+    certFilter,
+    maxMoqFilter,
+    minPriceFilter,
+    maxPriceFilter,
+    maxLeadFilter,
+    verifiedOnly ? '1' : '',
+    sortBy !== 'relevance' ? '1' : '',
+  ].filter(Boolean).length;
+
+  const paged = useMemo(
+    () =>
+      filterAndPaginateProducts(
+        b2bProducts,
+        {
+          query: effectiveQuery,
+          category: selectedCategory,
+          province: provinceFilter || undefined,
+          exportPort: portFilter || undefined,
+          certification: certFilter || undefined,
+          maxMoq: parsePositiveNumber(maxMoqFilter),
+          minPriceUsd: parsePositiveNumber(minPriceFilter),
+          maxPriceUsd: parsePositiveNumber(maxPriceFilter),
+          maxLeadTimeDays: parsePositiveNumber(maxLeadFilter),
+          oemOnly,
+          verifiedOnly,
+          sortBy,
+          page,
+          pageSize: PAGE_SIZE,
+        },
+        verifiedSupplierIds,
+      ),
+    [
+      b2bProducts,
+      effectiveQuery,
+      selectedCategory,
+      provinceFilter,
+      portFilter,
+      certFilter,
+      maxMoqFilter,
+      minPriceFilter,
+      maxPriceFilter,
+      maxLeadFilter,
+      oemOnly,
+      verifiedOnly,
+      sortBy,
+      page,
+      verifiedSupplierIds,
+    ],
+  );
+
+  const filtered = paged.items;
+
+  const handleResetFilters = () => {
+    onCategoryChange('all');
+    setProvinceFilter('');
+    setPortFilter('');
+    setCertFilter('');
+    setMaxMoqFilter('');
+    setMinPriceFilter('');
+    setMaxPriceFilter('');
+    setMaxLeadFilter('');
+    setVerifiedOnly(false);
+    setSortBy('relevance');
+    setActiveSavedQuery('');
+    setPage(1);
+  };
 
   return (
     <div className="space-y-8 sm:space-y-12">
@@ -523,21 +649,244 @@ export function B2BMarketplaceView({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleOem}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 self-start md:self-auto ${
-              oemOnly
-                ? 'bg-orange-50 border-[#C2410C] text-[#C2410C]'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {t.oemOnly}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5 self-start md:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={onToggleOem}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                oemOnly
+                  ? 'bg-orange-50 border-[#C2410C] text-[#C2410C]'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {t.oemOnly}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                showFilters || activeFilterCount > 0
+                  ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {isVi ? 'Bộ lọc' : 'Filters'}
+              {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </button>
+          </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {showFilters && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Tỉnh / Thành' : 'Province'}
+                </span>
+                <select
+                  aria-label={isVi ? 'Lọc theo tỉnh thành' : 'Filter by province'}
+                  value={provinceFilter}
+                  onChange={(e) => setProvinceFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="">{isVi ? 'Tất cả tỉnh' : 'All provinces'}</option>
+                  {provinceOptions.map((prov) => (
+                    <option key={prov} value={prov}>{prov}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Cảng xuất FOB' : 'Export Port'}
+                </span>
+                <select
+                  aria-label={isVi ? 'Lọc theo cảng xuất' : 'Filter by export port'}
+                  value={portFilter}
+                  onChange={(e) => setPortFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="">{isVi ? 'Tất cả cảng' : 'All ports'}</option>
+                  {portOptions.map((port) => (
+                    <option key={port} value={port}>{port}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Chứng chỉ' : 'Certification'}
+                </span>
+                <select
+                  aria-label={isVi ? 'Lọc theo chứng chỉ' : 'Filter by certification'}
+                  value={certFilter}
+                  onChange={(e) => setCertFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="">{isVi ? 'Tất cả chứng chỉ' : 'All certifications'}</option>
+                  {certOptions.map((cert) => (
+                    <option key={cert} value={cert}>{cert}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Sắp xếp' : 'Sort by'}
+                </span>
+                <select
+                  aria-label={isVi ? 'Sắp xếp sản phẩm' : 'Sort products'}
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as NonNullable<ProductFilterCriteria['sortBy']>)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="relevance">{isVi ? 'Phù hợp nhất' : 'Relevance'}</option>
+                  <option value="price_asc">{isVi ? 'Giá tăng dần' : 'Price: Low to High'}</option>
+                  <option value="price_desc">{isVi ? 'Giá giảm dần' : 'Price: High to Low'}</option>
+                  <option value="moq_asc">{isVi ? 'MOQ thấp nhất' : 'Lowest MOQ'}</option>
+                  <option value="lead_time_asc">{isVi ? 'Giao nhanh nhất' : 'Fastest Lead Time'}</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'MOQ tối đa' : 'Max MOQ'}
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  inputMode="numeric"
+                  placeholder={isVi ? 'VD: 500' : 'e.g. 500'}
+                  value={maxMoqFilter}
+                  onChange={(e) => setMaxMoqFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Giá min (USD)' : 'Min Price (USD)'}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={minPriceFilter}
+                  onChange={(e) => setMinPriceFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Giá max (USD)' : 'Max Price (USD)'}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="1000"
+                  value={maxPriceFilter}
+                  onChange={(e) => setMaxPriceFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {isVi ? 'Giao tối đa (ngày)' : 'Max Lead Time (days)'}
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  inputMode="numeric"
+                  placeholder="30"
+                  value={maxLeadFilter}
+                  onChange={(e) => setMaxLeadFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={verifiedOnly}
+                    onChange={(e) => setVerifiedOnly(e.target.checked)}
+                    className="rounded border-slate-300 text-[#1D4ED8]"
+                  />
+                  {isVi ? 'Chỉ nhà cung cấp đã xác minh' : 'Verified suppliers only'}
+                </label>
+                {effectiveQuery.trim().length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setSavedSearches(saveSearchQuery(effectiveQuery))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 font-semibold text-[#0F294A]"
+                  >
+                    <Bookmark className="w-3 h-3" />
+                    {isVi ? 'Lưu tìm kiếm' : 'Save Search'}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-xs font-semibold text-rose-700 hover:underline"
+              >
+                {isVi ? 'Xóa toàn bộ bộ lọc' : 'Reset all filters'}
+              </button>
+            </div>
+
+            {savedSearches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {isVi ? 'Tìm kiếm đã lưu:' : 'Saved searches:'}
+                </span>
+                {savedSearches.map((q) => (
+                  <span
+                    key={q}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${
+                      activeSavedQuery === q
+                        ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSavedQuery(activeSavedQuery === q ? '' : q);
+                        setPage(1);
+                      }}
+                      className="font-medium hover:underline"
+                    >
+                      {q}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove saved search ${q}`}
+                      onClick={() => {
+                        setSavedSearches(removeSavedSearch(q));
+                        if (activeSavedQuery === q) setActiveSavedQuery('');
+                      }}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {paged.total === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-900">
               {isVi
@@ -546,10 +895,10 @@ export function B2BMarketplaceView({
             </p>
             <button
               type="button"
-              onClick={() => onCategoryChange('all')}
+              onClick={handleResetFilters}
               className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
             >
-              {t.allCategories}
+              {isVi ? 'Đặt lại bộ lọc' : 'Reset Filters'}
             </button>
           </div>
         ) : (
@@ -557,22 +906,23 @@ export function B2BMarketplaceView({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
               <span>
                 {isVi
-                  ? `Đang hiển thị ${Math.min(visibleCount, filtered.length)} / ${filtered.length} sản phẩm xuất khẩu trực tiếp`
-                  : `Showing ${Math.min(visibleCount, filtered.length)} of ${filtered.length} export wholesale products`}
+                  ? `Trang ${paged.page}/${paged.totalPages} · ${filtered.length} / ${paged.total} sản phẩm xuất khẩu trực tiếp`
+                  : `Page ${paged.page} of ${paged.totalPages} · Showing ${filtered.length} of ${paged.total} export wholesale products`}
               </span>
-              {filtered.length > visibleCount && (
+              {activeSavedQuery && (
                 <button
                   type="button"
-                  onClick={() => setVisibleCount(filtered.length)}
-                  className="font-semibold text-[#1D4ED8] hover:underline"
+                  onClick={() => setActiveSavedQuery('')}
+                  className="font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1"
                 >
-                  {isVi ? `Xem tất cả (${filtered.length})` : `Show all (${filtered.length})`}
+                  <X className="w-3 h-3" />
+                  {isVi ? `Bỏ lọc "${activeSavedQuery}"` : `Clear "${activeSavedQuery}"`}
                 </button>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {filtered.slice(0, visibleCount).map((product) => {
+              {filtered.map((product) => {
               const isCompared = compareIds.includes(product.id);
               return (
                 <article
@@ -713,23 +1063,28 @@ export function B2BMarketplaceView({
             })}
             </div>
 
-            {filtered.length > visibleCount && (
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {paged.totalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setVisibleCount((prev) => prev + 18)}
-                  className="px-5 py-2.5 text-xs font-semibold text-white vs-btn-royal rounded-xl shadow-xs"
+                  disabled={paged.page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-40"
                 >
-                  {isVi
-                    ? `Xem thêm sản phẩm (${filtered.length - visibleCount} còn lại)`
-                    : `Load more products (${filtered.length - visibleCount} remaining)`}
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  {isVi ? 'Trang trước' : 'Previous'}
                 </button>
+                <span className="text-xs font-semibold font-mono-num text-slate-700 px-2">
+                  {paged.page} / {paged.totalPages}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setVisibleCount(filtered.length)}
-                  className="px-4 py-2.5 text-xs font-semibold text-[#0F294A] bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                  disabled={paged.page >= paged.totalPages}
+                  onClick={() => setPage((p) => Math.min(paged.totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-white vs-btn-royal rounded-xl shadow-xs disabled:opacity-40"
                 >
-                  {isVi ? `Hiển thị tất cả ${filtered.length}` : `Show all ${filtered.length}`}
+                  {isVi ? 'Trang sau' : 'Next'}
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}

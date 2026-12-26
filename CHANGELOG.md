@@ -1,5 +1,21 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 13 — Ultimate Completion, Real Functionality & Production Preparation) — 2026-12-26
+**Status**: Holds `v5.9.0-rc.1` (**HOLD** pending 4/4 green CI for `V6.0 Code Complete – Configuration Ready` — **3/4 CI jobs green** on run `51813159949`).
+
+### Verified
+- **GitHub Actions Run `51813159949`** (`189368554f1ab892e6f0f157c65e32f83fb3cfee`): build/unit/rules **PASS**, emulator 50+20 **PASS**, full 10×VI/EN×6 responsive matrix **PASS**, `playwright-auth-e2e` (`160182808694`) **FAIL** (step 9; artifact blocked by 403) → diagnostics & failure summary added below.
+- **Live Vercel Production Deployment (`H8bcD3tTv81WN3GXSuR6cJuxzb8y`)**: `success` (`2026-12-25T16:17:05Z`).
+- **Local Verification**: **`61/61` unit tests (417 assertions, 8 files)**, `eslint firestore.rules` PASS, `vite build` (`1.83s`, 0 warnings, `69` PWA precache entries / `3474.64 KiB`, `dist/` `7.6M`), `verify:assets` (35/35), `bun audit --json` → `{}` (0 advisories), secret scan clean (`ZERO_SECRETS_OK`).
+
+### Fixed & Upgraded
+- **Canonical Config Contract (`src/lib/configContract.ts`)**: Unified `api/health.ts`, `api/version.ts`, `server/aiSourcingHandler.ts`, and `src/lib/serviceAdapters.ts`; backward-compatible aliases (`AI_ALLOW_ANON`, `AI_REQUIRE_EMAIL_VERIFIED`), placeholder rejection, secret redaction, and server-side commercial lock flags (`REAL_*_ENABLED`, `*_LIVE_ENABLED`, `AI_ENABLED`).
+- **Executable 8-State Service Adapters (`src/lib/serviceAdapters.ts` + `src/components/MarketPilotCenter.tsx`)**: Upgraded all 19 services with separated config validation, connection/auth probes, retry/backoff, idempotent replay cache, redacted audit logging, and full admin health matrix UI.
+- **Fail-Closed Filtering & Honest Catalog (`src/lib/marketplaceFilters.ts`, `src/components/B2BMarketplaceView.tsx`, `src/components/RetailMallView.tsx`, `src/App.tsx`)**: Fixed `verifiedOnly` to fail closed when supplier verification data is unavailable, added numeric guards and `scopeKey`-isolated saved searches, wired multi-facet filters/sort/pagination into B2B Marketplace, and removed ID-hashed fabricated ratings/sold counts from Retail Mall.
+- **PWA Precache Round 2 (`vite.config.ts`)**: Runtime-cached lazy `vendor-charts` and `vendor-map` chunks (`4065.38 KiB` → `3474.64 KiB`, `-14.5%`).
+- **Auth E2E CI Diagnostics (`tests/e2e-auth/authenticated-workflows.spec.ts`, `playwright.auth.config.ts`, `.github/workflows/security-tests.yml`)**: Added HTTP `>= 400` response logging, lifecycle markers, JSON report output, and CI failure summary step.
+- **New SMP13 Docs**: `docs/SUPER_MEGA_PROMPT_13_REPORT.md`, `docs/SERVICE_CONFIGURATION_CONTRACT.md`, `docs/EXECUTABLE_FEATURE_ACCEPTANCE.md`, and `docs/FINAL_DEVELOPMENT_HANDOVER.md`.
+
 ## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 12 — Full Code Completion, Performance & Business Excellence) — 2026-12-25
 **Status**: Holds `v5.9.0-rc.1` (Conditional GO pending 4/4 green CI for `V6.0 Code Complete – Configuration Ready` — **3/4 CI jobs green** on run `51811557471`).
 

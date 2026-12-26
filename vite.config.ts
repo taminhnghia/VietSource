@@ -56,9 +56,19 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          globIgnores: ['**/vendor-charts-*.js', '**/vendor-map-*.js', '**/*.map'],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/(vendor-charts|vendor-map)-.*\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'lazy-vendor-chunks-cache',
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               urlPattern: /\/api\/.*/i,
               handler: 'NetworkOnly',

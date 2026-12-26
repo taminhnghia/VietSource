@@ -221,7 +221,8 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await clearEmulators();
   });
 
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    console.log(`[E2E start] ${testInfo.title}`);
     page.on('pageerror', (err) => {
       console.error(`[E2E pageerror] ${err.message}`);
     });
@@ -230,6 +231,21 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
         console.error(`[E2E console.error] ${msg.text()}`);
       }
     });
+    page.on('response', (res) => {
+      if (res.status() >= 400 && !res.url().includes('favicon')) {
+        console.error(`[E2E http ${res.status()}] ${res.request().method()} ${res.url()}`);
+      }
+    });
+  });
+
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      console.error(
+        `[E2E fail] ${testInfo.title} — status=${testInfo.status} error=${testInfo.error?.message ?? 'unknown'}`,
+      );
+    } else {
+      console.log(`[E2E pass] ${testInfo.title}`);
+    }
   });
 
   test('1. Buyer signs in, creates & switches orgs, invites & revokes member, submits requisition, and reloads', async ({

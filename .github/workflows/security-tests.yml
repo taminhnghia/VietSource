@@ -112,6 +112,29 @@ jobs:
           PORT: '3000'
           VITE_USE_FIREBASE_EMULATORS: 'true'
         run: bun run test:e2e:auth
+      - name: Summarize authenticated E2E failures (if any)
+        if: failure()
+        run: |
+          if [ -f playwright-auth-report/results.json ]; then
+            node -e "
+              const r = require('./playwright-auth-report/results.json');
+              const walk = (suites) => (suites || []).flatMap(s => [
+                ...(s.specs || []).flatMap(sp => (sp.tests || []).flatMap(t =>
+                  t.results.filter(res => res.status !== 'passed').map(res => ({
+                    title: sp.title,
+                    status: res.status,
+                    error: (res.error && res.error.message || '').split('\n').slice(0, 6).join(' | ')
+                  }))
+                )),
+                ...walk(s.suites)
+              ]);
+              const fails = walk(r.suites);
+              console.log('FAILED AUTH E2E TESTS:', fails.length);
+              for (const f of fails) console.log('- ' + f.title + ' [' + f.status + ']: ' + f.error);
+            "
+          else
+            echo "No playwright-auth-report/results.json generated."
+          fi
       - name: Upload authenticated Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4

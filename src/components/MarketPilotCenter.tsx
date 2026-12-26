@@ -26,6 +26,17 @@ import {
   type EcosystemSyncResult,
 } from '../lib/ecosystemAdapters';
 import {
+  evaluateServiceAdapter,
+  getExecutableAdapter,
+  getServiceAuditLog,
+  listServiceAdapters,
+  SERVICE_LIFECYCLE_LABELS,
+  type ServiceAdapterConfig,
+  type ServiceAdapterId,
+  type ServiceAuditEntry,
+  type ServiceHealthReport,
+} from '../lib/serviceAdapters';
+import {
   buildPilotProgressSnapshot,
   BUSINESS_LIFECYCLE_GATES,
   filterSuppliersByCohortRecords,
@@ -96,6 +107,33 @@ export function MarketPilotCenter({
   const [cohortOnly, setCohortOnly] = useState(false);
   const [syncHistory, setSyncHistory] = useState<EcosystemSyncResult[]>(() => getEcosystemSyncHistory());
   const [healthMsg, setHealthMsg] = useState<string | null>(null);
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState<'all' | ServiceAdapterConfig['category']>('all');
+  const [serviceAuditLog, setServiceAuditLog] = useState<ServiceAuditEntry[]>(() => getServiceAuditLog());
+  const [serviceReports, setServiceReports] = useState<Partial<Record<ServiceAdapterId, ServiceHealthReport>>>({});
+
+  const clientEnvSnapshot = useMemo<Record<string, string | undefined>>(
+    () => ({
+      VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
+      VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+      VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+      VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+      VITE_FIREBASE_FIRESTORE_DB_ID: import.meta.env.VITE_FIREBASE_FIRESTORE_DB_ID,
+      VITE_USE_FIREBASE_EMULATORS: import.meta.env.VITE_USE_FIREBASE_EMULATORS,
+      VITE_GOOGLE_MAPS_API_KEY: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
+      VITE_ANALYTICS_ID: import.meta.env.VITE_ANALYTICS_ID,
+      VITE_ANALYTICS_HOST: import.meta.env.VITE_ANALYTICS_HOST,
+    }),
+    [],
+  );
+
+  const allServiceAdapters = useMemo(() => listServiceAdapters(), []);
+  const filteredServiceAdapters = useMemo(
+    () =>
+      serviceCategoryFilter === 'all'
+        ? allServiceAdapters
+        : allServiceAdapters.filter((s) => s.category === serviceCategoryFilter),
+    [allServiceAdapters, serviceCategoryFilter],
+  );
 
   // Live Firestore aggregate KPI counts (null = unavailable, NEVER hardcoded 0)
   const [countsLoading, setCountsLoading] = useState(false);
@@ -554,37 +592,149 @@ export function MarketPilotCenter({
       )}
 
       {activeView === 'adapters' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div className="space-y-0.5">
+              <div className="font-bold text-[#0F294A]">
+                {isVi
+                  ? `Kiểm tra Cấu hình & Sức khỏe (${allServiceAdapters.length} dịch vụ)`
+                  : `Service Readiness & Health Matrix (${allServiceAdapters.length} services)`}
+              </div>
+              <p className="text-[11px] text-slate-600">
+                {isVi
+                  ? 'Chỉ hiển thị trạng thái và tên khóa còn thiếu — tuyệt đối không hiển thị giá trị secret. Khóa thương mại được kiểm soát ở phía máy chủ.'
+                  : 'Displays lifecycle state and missing key names only — zero secret values exposed. Commercial locks are enforced server-side.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'core', 'pilot', 'commercial', 'ecosystem'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setServiceCategoryFilter(cat)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border capitalize ${
+                    serviceCategoryFilter === cat
+                      ? 'bg-[#0F294A] text-white border-[#0F294A]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {healthMsg && (
-            <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900">
+            <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900 break-words">
               {healthMsg}
             </div>
           )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {adapters.map((a) => (
-              <div key={a.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#0F294A] inline-flex items-center gap-1.5 min-w-0">
-                    <Activity className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
-                    <span className="truncate">{a.displayName}</span>
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                    sandbox · retry:{a.retryPolicy.maxRetries}
-                  </span>
+            {filteredServiceAdapters.map((svc) => {
+              const report =
+                serviceReports[svc.id] ?? evaluateServiceAdapter(svc.id, clientEnvSnapshot);
+              const badge = SERVICE_LIFECYCLE_LABELS[report.state];
+              const isLockedCommercial = Boolean(svc.commercialLockFlag && !report.commercialLockEnabled);
+              return (
+                <div
+                  key={svc.id}
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2 text-xs min-w-0"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#0F294A] inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                        <Activity className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                        <span className="truncate">{svc.displayName}</span>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                        {svc.category} · retry:{svc.retryPolicy.maxRetries}
+                        {svc.supportsIdempotency ? ' · idempotent' : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border shrink-0 whitespace-nowrap ${badge.tone}`}
+                    >
+                      {isVi ? badge.vi : badge.en}
+                    </span>
+                  </div>
+
+                  {isLockedCommercial && (
+                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      {isVi ? `Khóa server: ${svc.commercialLockFlag}` : `Server lock: ${svc.commercialLockFlag}`}
+                    </div>
+                  )}
+
+                  {report.missingRequired.length > 0 && (
+                    <div className="text-[10px] text-slate-600 font-mono break-all">
+                      {isVi ? 'Thiếu biến:' : 'Missing:'} {report.missingRequired.join(', ')}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const checked = evaluateServiceAdapter(
+                          svc.id,
+                          clientEnvSnapshot,
+                          svc.commercialLockFlag ? 'operational' : undefined,
+                        );
+                        setServiceReports((prev) => ({ ...prev, [svc.id]: checked }));
+                        setServiceAuditLog(getServiceAuditLog());
+                        setHealthMsg(checked.message);
+                      }}
+                      className="flex-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg hover:border-[#1D4ED8] whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3 h-3 inline mr-1" />
+                      {isVi ? 'Kiểm tra cấu hình' : 'Probe Config'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const exec = getExecutableAdapter(svc.id);
+                        const res = await exec.execute(clientEnvSnapshot, {
+                          operation: 'health_ping',
+                          entityType: 'service',
+                          entityId: 'pilot_check',
+                        });
+                        setServiceAuditLog(getServiceAuditLog());
+                        setHealthMsg(
+                          res.replayed
+                            ? `[Idempotent Replay] ${res.idempotencyKey}`
+                            : `[${res.mode.toUpperCase()}] ${res.message}`,
+                        );
+                      }}
+                      className="flex-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] whitespace-nowrap"
+                    >
+                      {isVi ? 'Test Sandbox' : 'Sandbox Op'}
+                    </button>
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-600">{isVi ? a.scopeSummaryVi : a.scopeSummaryEn}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const h = a.checkHealth();
-                      setHealthMsg(`[SANDBOX HEALTH ONLY — liveSyncEnabled: ${a.liveSyncEnabled}] ${h.detail}`);
-                    }}
-                    className="flex-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg hover:border-[#1D4ED8]"
-                  >
-                    <RefreshCw className="w-3 h-3 inline mr-1" />
-                    {isVi ? 'Sức khỏe Sandbox' : 'Sandbox Health'}
-                  </button>
+              );
+            })}
+          </div>
+
+          {/* Ecosystem Sandbox Sync Controls */}
+          <div className="pt-3 border-t border-slate-200 space-y-2.5">
+            <div className="text-xs font-bold text-[#0F294A]">
+              {isVi
+                ? 'Đồng bộ Idempotent Hệ sinh thái (Sandbox Only — liveSyncEnabled: false)'
+                : 'Ecosystem Idempotent Sync (Sandbox Only — liveSyncEnabled: false)'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {adapters.map((a) => (
+                <div
+                  key={a.id}
+                  className="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#0F294A] truncate">{a.displayName}</div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {isVi ? a.scopeSummaryVi : a.scopeSummaryEn}
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -592,22 +742,30 @@ export function MarketPilotCenter({
                       setSyncHistory(getEcosystemSyncHistory());
                       setHealthMsg(res.replayed ? `[Idempotent Replay] ${res.externalRefId}` : res.message);
                     }}
-                    className="flex-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF]"
+                    className="px-2 py-1 text-[10px] font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg hover:bg-[#DBEAFE] shrink-0"
                   >
-                    {isVi ? 'Test Idempotent' : 'Simulate Sync'}
+                    {isVi ? 'Sync' : 'Sync'}
                   </button>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-          {syncHistory.length > 0 && (
+
+          {(serviceAuditLog.length > 0 || syncHistory.length > 0) && (
             <div className="text-[11px] space-y-1 pt-2 border-t border-slate-100">
               <div className="font-bold text-[#0F294A] inline-flex items-center gap-1.5">
                 <ClipboardList className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                {isVi ? `Nhật ký đồng bộ Sandbox (${syncHistory.length})` : `Sandbox Event Audit (${syncHistory.length})`}
+                {isVi
+                  ? `Nhật ký Kiểm tra & Đồng bộ đã che secret (${serviceAuditLog.length + syncHistory.length})`
+                  : `Redacted Service & Sync Audit Log (${serviceAuditLog.length + syncHistory.length})`}
               </div>
-              {syncHistory.slice(0, 5).map((ev) => (
-                <div key={ev.idempotencyKey} className="font-mono text-slate-600 break-all">
+              {serviceAuditLog.slice(0, 6).map((ev) => (
+                <div key={ev.id} className="font-mono text-[10px] text-slate-600 break-all">
+                  {ev.atIso.slice(11, 19)} · {ev.adapterId} · {ev.action} · {ev.state}
+                </div>
+              ))}
+              {syncHistory.slice(0, 4).map((ev) => (
+                <div key={ev.idempotencyKey} className="font-mono text-[10px] text-slate-500 break-all">
                   {ev.timestampIso.slice(11, 19)} · {ev.adapterId} · {ev.externalRefId}
                 </div>
               ))}

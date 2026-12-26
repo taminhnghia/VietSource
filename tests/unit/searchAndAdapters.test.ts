@@ -119,29 +119,32 @@ describe('Configuration-Ready Service Adapters (All 19 Services)', () => {
 
   it('never crashes on missing optional config and blocks unsafe production activation', () => {
     clearServiceAuditLog();
-    const disabledReport = evaluateServiceAdapter('transactional_email', {});
-    expect(disabledReport.ok).toBe(true);
-    expect(disabledReport.state).toBe('disabled');
+    const unsetReport = evaluateServiceAdapter('transactional_email', {});
+    expect(unsetReport.ok).toBe(true);
+    expect(unsetReport.state).toBe('not_configured');
 
     const blockedAi = evaluateServiceAdapter('ai', { AI_ENABLED: 'false' }, 'production');
     expect(blockedAi.ok).toBe(false);
-    expect(blockedAi.state).toBe('disabled');
+    expect(blockedAi.state).toBe('blocked');
 
+    // Client-side VITE_FLAG_REAL_PAYMENTS alone MUST NOT unlock server-side payments adapter
     const blockedPay = evaluateServiceAdapter(
       'payments',
       { VITE_FLAG_REAL_PAYMENTS: 'true', PAYMENTS_PROVIDER: 'MY_PROVIDER' },
       'production',
     );
     expect(blockedPay.ok).toBe(false);
+    expect(blockedPay.state).toBe('blocked');
     expect(blockedPay.missingRequired.length).toBeGreaterThan(0);
 
+    // Env presence alone only yields configuration_valid until a live probe runs
     const validEmail = evaluateServiceAdapter(
       'transactional_email',
       { EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: 'configured-key', EMAIL_FROM: 'ops@vietsource.vn' },
       'production',
     );
     expect(validEmail.ok).toBe(true);
-    expect(validEmail.state).toBe('production');
+    expect(validEmail.state).toBe('configuration_valid');
 
     expect(getServiceAuditLog().length).toBeGreaterThanOrEqual(4);
     expect(buildDeterministicIdempotencyKey('nexo_erp', 'po', '123')).toBe('nexo_erp:po:123');

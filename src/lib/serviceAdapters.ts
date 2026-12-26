@@ -1,5 +1,5 @@
 /**
- * VietSource Global — Configuration-Ready External Service Adapters (SMP12 Phase 13)
+ * VietSource Global — Executable 8-State External Service Adapter Engine (SMP13 Phase 03)
  *
  * Single typed registry covering all 19 platform & ecosystem service integrations:
  * Authentication, Database, Transactional Email, Notifications, File Storage, CDN,
@@ -8,14 +8,36 @@
  *
  * TIM TECH DEVELOPMENT STANDARD V1.0:
  * - Zero live credentials stored in source code.
- * - Missing optional configuration NEVER crashes the app (gracefully stays disabled/sandbox).
- * - Missing mandatory production config BLOCKS unsafe promotion to `production`.
- * - Paid AI, real payments, escrow custody, factoring, credit, payouts, and live external
- *   syncs remain strictly locked disabled until explicit TIM approval.
+ * - Commercial locks are SERVER-SIDE ONLY (never controlled solely by VITE_* flags).
+ * - Env var presence NEVER implies `connection_verified` or `operational` — live probes required.
+ * - Missing optional configuration NEVER crashes the app (gracefully stays not_configured/sandbox_ready).
+ * - All audit logs and diagnostics are redacted via redactDiagnosticText().
  */
+import {
+  isConfiguredValue,
+  isServerCommercialLockEnabled,
+  redactDiagnosticText,
+  resolveCanonicalEnv,
+  validateEnvFormat,
+  type EnvRecord,
+  type FormatValidationIssue,
+} from './configContract';
 import { ECOSYSTEM_ADAPTERS, type EcosystemAdapterId } from './ecosystemAdapters';
 
-export type ServiceLifecycleState = 'disabled' | 'sandbox' | 'production';
+/**
+ * Full 8-state lifecycle model for external service readiness.
+ */
+export type ServiceLifecycleState =
+  | 'not_configured'
+  | 'configuration_valid'
+  | 'sandbox_ready'
+  | 'connection_verified'
+  | 'operational'
+  | 'degraded'
+  | 'disabled'
+  | 'blocked';
+
+export type ServiceTargetMode = ServiceLifecycleState | 'sandbox' | 'production';
 
 export type ServiceAdapterId =
   | 'auth'
@@ -49,6 +71,11 @@ export interface ServiceHealthReport {
   ok: boolean;
   missingRequired: string[];
   missingOptional: string[];
+  formatIssues: FormatValidationIssue[];
+  commercialLockFlag?: string;
+  commercialLockEnabled: boolean;
+  deprecatedAliasesUsed: string[];
+  latencyMs?: number;
   message: string;
   checkedAtIso: string;
 }
@@ -56,9 +83,18 @@ export interface ServiceHealthReport {
 export interface ServiceAuditEntry {
   id: string;
   adapterId: ServiceAdapterId;
-  action: 'health_check' | 'activation_blocked' | 'sandbox_op';
+  action:
+    | 'health_check'
+    | 'activation_blocked'
+    | 'connection_probe'
+    | 'auth_probe'
+    | 'sandbox_op'
+    | 'execute_ok'
+    | 'execute_failed'
+    | 'idempotent_replay';
   state: ServiceLifecycleState;
   idempotencyKey?: string;
+  attempts?: number;
   detail: string;
   atIso: string;
 }
@@ -69,15 +105,107 @@ export interface ServiceAdapterConfig {
   category: 'core' | 'pilot' | 'commercial' | 'ecosystem';
   requiredInProduction: string[];
   optionalEnvVars: string[];
+  /** Server-side commercial lock flag — authoritative (never a VITE_* flag). */
   commercialLockFlag?: string;
   supportsIdempotency: boolean;
   retryPolicy: ServiceRetryPolicy;
-  defaultState: ServiceLifecycleState;
+  defaultState: 'sandbox_ready' | 'not_configured' | 'disabled';
   docsUrl: string;
   ecosystemId?: EcosystemAdapterId;
 }
 
+export interface AdapterProbeResult {
+  ok: boolean;
+  detail?: string;
+  latencyMs?: number;
+}
+
+export interface AdapterExecuteRequest<TPayload = Record<string, unknown>> {
+  operation: string;
+  entityType: string;
+  entityId: string;
+  payload?: TPayload;
+  idempotencyKey?: string;
+}
+
+export interface AdapterExecuteResult<TData = Record<string, unknown>> {
+  ok: boolean;
+  state: ServiceLifecycleState;
+  mode: 'live' | 'sandbox' | 'blocked';
+  replayed: boolean;
+  attempts: number;
+  idempotencyKey?: string;
+  data?: TData;
+  message: string;
+}
+
+export interface ExecutableServiceAdapter {
+  config: ServiceAdapterConfig;
+  validateConfig(env: EnvRecord, requestedState?: ServiceTargetMode): ServiceHealthReport;
+  verifyConnection(
+    env: EnvRecord,
+    probeFn?: () => Promise<AdapterProbeResult>,
+  ): Promise<ServiceHealthReport>;
+  verifyAuthentication(
+    env: EnvRecord,
+    authProbeFn?: () => Promise<AdapterProbeResult>,
+  ): Promise<ServiceHealthReport>;
+  execute<TData = Record<string, unknown>>(
+    env: EnvRecord,
+    request: AdapterExecuteRequest,
+    liveHandler?: () => Promise<TData>,
+    options?: { retryDelayMs?: number },
+  ): Promise<AdapterExecuteResult<TData>>;
+}
+
 const SERVICE_AUDIT_LOG: ServiceAuditEntry[] = [];
+const IDEMPOTENCY_CACHE = new Map<string, { data: unknown; atIso: string }>();
+
+export const SERVICE_LIFECYCLE_LABELS: Record<
+  ServiceLifecycleState,
+  { vi: string; en: string; tone: string }
+> = {
+  not_configured: {
+    vi: 'Chưa cấu hình',
+    en: 'Not Configured',
+    tone: 'bg-slate-100 text-slate-700 border-slate-300',
+  },
+  configuration_valid: {
+    vi: 'Cấu hình hợp lệ (chưa probe)',
+    en: 'Config Valid (Unprobed)',
+    tone: 'bg-sky-50 text-sky-800 border-sky-200',
+  },
+  sandbox_ready: {
+    vi: 'Sẵn sàng Sandbox',
+    en: 'Sandbox Ready',
+    tone: 'bg-blue-50 text-blue-800 border-blue-200',
+  },
+  connection_verified: {
+    vi: 'Đã xác minh kết nối',
+    en: 'Connection Verified',
+    tone: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  },
+  operational: {
+    vi: 'Đang vận hành',
+    en: 'Operational',
+    tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  degraded: {
+    vi: 'Suy giảm / Lỗi kết nối',
+    en: 'Degraded',
+    tone: 'bg-amber-50 text-amber-900 border-amber-300',
+  },
+  disabled: {
+    vi: 'Đã tắt chủ động',
+    en: 'Disabled',
+    tone: 'bg-slate-100 text-slate-600 border-slate-200',
+  },
+  blocked: {
+    vi: 'Bị khóa an toàn',
+    en: 'Blocked',
+    tone: 'bg-rose-50 text-rose-800 border-rose-200',
+  },
+};
 
 export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterConfig> = {
   auth: {
@@ -88,7 +216,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['VITE_USE_FIREBASE_EMULATORS'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 2, backoffMs: 500 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://firebase.google.com/docs/auth',
   },
   database: {
@@ -99,7 +227,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['VITE_USE_FIREBASE_EMULATORS'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 3, backoffMs: 600 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://firebase.google.com/docs/firestore',
   },
   transactional_email: {
@@ -110,7 +238,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['EMAIL_REPLY_TO'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 3, backoffMs: 1200 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://resend.com/docs',
   },
   notifications: {
@@ -121,7 +249,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['WEBHOOK_SLACK_OPS_URL'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://firebase.google.com/docs/cloud-messaging',
   },
   file_storage: {
@@ -132,7 +260,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['STORAGE_MAX_UPLOAD_MB'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 3, backoffMs: 1000 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://firebase.google.com/docs/storage',
   },
   cdn: {
@@ -143,7 +271,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['CDN_ASSET_PREFIX'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 2, backoffMs: 400 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vercel.com/docs/edge-network/overview',
   },
   maps: {
@@ -154,7 +282,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['VITE_GOOGLE_MAPS_API_KEY'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 2, backoffMs: 800 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://leafletjs.com/reference.html',
   },
   search: {
@@ -165,7 +293,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['SEARCH_PROVIDER_URL', 'SEARCH_PROVIDER_API_KEY'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 2, backoffMs: 500 },
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://www.meilisearch.com/docs',
   },
   analytics: {
@@ -176,7 +304,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['VITE_ANALYTICS_HOST'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 1, backoffMs: 500 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://plausible.io/docs',
   },
   error_monitoring: {
@@ -187,7 +315,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['SENTRY_ENVIRONMENT'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://docs.sentry.io/',
   },
   ai: {
@@ -195,7 +323,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     displayName: 'Server-Side AI Sourcing (Gemini API)',
     category: 'commercial',
     requiredInProduction: ['GEMINI_API_KEY', 'AI_MODEL'],
-    optionalEnvVars: ['AI_DAILY_LIMIT_PER_USER', 'AI_ALLOW_ANONYMOUS'],
+    optionalEnvVars: ['AI_DAILY_LIMIT_PER_USER', 'AI_ALLOW_ANONYMOUS', 'AI_REQUIRE_VERIFIED_EMAIL'],
     commercialLockFlag: 'AI_ENABLED',
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 2, backoffMs: 1200 },
@@ -208,7 +336,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'commercial',
     requiredInProduction: ['PAYMENTS_PROVIDER', 'PAYMENTS_SECRET_KEY', 'PAYMENTS_WEBHOOK_SECRET'],
     optionalEnvVars: ['PAYMENTS_MODE'],
-    commercialLockFlag: 'VITE_FLAG_REAL_PAYMENTS',
+    commercialLockFlag: 'REAL_PAYMENTS_ENABLED',
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 3, backoffMs: 1500 },
     defaultState: 'disabled',
@@ -222,7 +350,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['WEBHOOK_ALLOWED_ORIGINS'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 3, backoffMs: 2000 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://docs.stripe.com/webhooks/signatures',
   },
   backup: {
@@ -233,7 +361,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     optionalEnvVars: ['BACKUP_RETENTION_DAYS'],
     supportsIdempotency: true,
     retryPolicy: { maxRetries: 2, backoffMs: 2000 },
-    defaultState: 'disabled',
+    defaultState: 'not_configured',
     docsUrl: 'https://firebase.google.com/docs/firestore/manage-data/export-import',
   },
   nexo_erp: {
@@ -242,10 +370,10 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'ecosystem',
     requiredInProduction: ['NEXO_ERP_BASE_URL', 'NEXO_ERP_API_KEY'],
     optionalEnvVars: ['VITE_FLAG_NEXO_ERP'],
-    commercialLockFlag: 'VITE_FLAG_NEXO_ERP_LIVE',
+    commercialLockFlag: 'NEXO_ERP_LIVE_ENABLED',
     supportsIdempotency: true,
     retryPolicy: ECOSYSTEM_ADAPTERS.nexo_erp.retryPolicy,
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'nexo_erp',
   },
@@ -255,10 +383,10 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'ecosystem',
     requiredInProduction: ['NEXO_ONE_BASE_URL', 'NEXO_ONE_API_KEY'],
     optionalEnvVars: ['VITE_FLAG_NEXO_ONE'],
-    commercialLockFlag: 'VITE_FLAG_NEXO_ONE_LIVE',
+    commercialLockFlag: 'NEXO_ONE_LIVE_ENABLED',
     supportsIdempotency: true,
     retryPolicy: ECOSYSTEM_ADAPTERS.nexo_one.retryPolicy,
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'nexo_one',
   },
@@ -268,10 +396,10 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'ecosystem',
     requiredInProduction: ['VINAOFFICE_BASE_URL', 'VINAOFFICE_API_KEY'],
     optionalEnvVars: ['VITE_FLAG_VINA_OFFICE'],
-    commercialLockFlag: 'VITE_FLAG_VINA_OFFICE_LIVE',
+    commercialLockFlag: 'VINAOFFICE_LIVE_ENABLED',
     supportsIdempotency: true,
     retryPolicy: ECOSYSTEM_ADAPTERS.vinaoffice.retryPolicy,
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'vinaoffice',
   },
@@ -281,10 +409,10 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'ecosystem',
     requiredInProduction: ['SOCIVI_BASE_URL', 'SOCIVI_API_KEY'],
     optionalEnvVars: ['VITE_FLAG_SOCIVI'],
-    commercialLockFlag: 'VITE_FLAG_SOCIVI_LIVE',
+    commercialLockFlag: 'SOCIVI_LIVE_ENABLED',
     supportsIdempotency: true,
     retryPolicy: ECOSYSTEM_ADAPTERS.socivi.retryPolicy,
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'socivi',
   },
@@ -294,10 +422,10 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     category: 'ecosystem',
     requiredInProduction: ['BIZBOX_BASE_URL', 'BIZBOX_API_KEY'],
     optionalEnvVars: ['VITE_FLAG_BIZBOX'],
-    commercialLockFlag: 'VITE_FLAG_BIZBOX_LIVE',
+    commercialLockFlag: 'BIZBOX_LIVE_ENABLED',
     supportsIdempotency: true,
     retryPolicy: ECOSYSTEM_ADAPTERS.bizbox.retryPolicy,
-    defaultState: 'sandbox',
+    defaultState: 'sandbox_ready',
     docsUrl: 'https://vietsource.vercel.app/?page=wiki',
     ecosystemId: 'bizbox',
   },
@@ -308,8 +436,9 @@ function recordAudit(entry: Omit<ServiceAuditEntry, 'id' | 'atIso'>): void {
     id: `svc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     atIso: new Date().toISOString(),
     ...entry,
+    detail: redactDiagnosticText(entry.detail),
   });
-  if (SERVICE_AUDIT_LOG.length > 60) SERVICE_AUDIT_LOG.pop();
+  if (SERVICE_AUDIT_LOG.length > 80) SERVICE_AUDIT_LOG.pop();
 }
 
 export function getServiceAuditLog(): ServiceAuditEntry[] {
@@ -318,6 +447,7 @@ export function getServiceAuditLog(): ServiceAuditEntry[] {
 
 export function clearServiceAuditLog(): void {
   SERVICE_AUDIT_LOG.length = 0;
+  IDEMPOTENCY_CACHE.clear();
 }
 
 export function listServiceAdapters(): ServiceAdapterConfig[] {
@@ -326,81 +456,172 @@ export function listServiceAdapters(): ServiceAdapterConfig[] {
 
 /**
  * Validates environment configuration for a service adapter.
- * Never throws on missing optional variables; explicitly flags missing mandatory
- * production variables so unsafe activation is blocked.
+ * - Never throws on missing optional variables.
+ * - Rejects placeholders via configContract.isConfiguredValue().
+ * - Never marks a service `connection_verified` or `operational` solely from env presence.
  */
 export function evaluateServiceAdapter(
   id: ServiceAdapterId,
-  env: Record<string, string | undefined>,
-  requestedState?: ServiceLifecycleState,
+  env: EnvRecord,
+  requestedState?: ServiceTargetMode,
 ): ServiceHealthReport {
   const cfg = SERVICE_ADAPTER_REGISTRY[id];
-  const isSet = (key: string) => {
-    const val = (env[key] ?? '').trim();
-    return val.length > 0 && !val.startsWith('MY_') && !val.includes('PLACEHOLDER');
-  };
+  const deprecatedAliasesUsed: string[] = [];
+  const missingRequired: string[] = [];
+  const formatIssues: FormatValidationIssue[] = [];
 
-  const missingRequired = cfg.requiredInProduction.filter((k) => !isSet(k));
-  const missingOptional = cfg.optionalEnvVars.filter((k) => !isSet(k));
-  const lockEnabled = cfg.commercialLockFlag
-    ? (env[cfg.commercialLockFlag] ?? 'false').toLowerCase() === 'true'
+  for (const key of cfg.requiredInProduction) {
+    const resolved = resolveCanonicalEnv(env, key);
+    if (resolved.usedAlias) deprecatedAliasesUsed.push(resolved.usedAlias);
+    if (!resolved.configured || !resolved.value) {
+      missingRequired.push(key);
+    } else {
+      const issue = validateEnvFormat(key, resolved.value);
+      if (issue) formatIssues.push(issue);
+    }
+  }
+
+  const missingOptional: string[] = [];
+  for (const key of cfg.optionalEnvVars) {
+    const resolved = resolveCanonicalEnv(env, key);
+    if (resolved.usedAlias) deprecatedAliasesUsed.push(resolved.usedAlias);
+    if (!resolved.configured || !resolved.value) {
+      missingOptional.push(key);
+    } else {
+      const issue = validateEnvFormat(key, resolved.value);
+      if (issue) formatIssues.push(issue);
+    }
+  }
+
+  const commercialLockEnabled = cfg.commercialLockFlag
+    ? isServerCommercialLockEnabled(env, cfg.commercialLockFlag)
     : true;
 
-  const target = requestedState ?? cfg.defaultState;
+  const isLiveTarget =
+    requestedState === 'production' ||
+    requestedState === 'operational' ||
+    requestedState === 'connection_verified';
 
-  if (target === 'production') {
-    if (!lockEnabled && cfg.commercialLockFlag) {
+  const nowIso = new Date().toISOString();
+
+  if (isLiveTarget) {
+    if (cfg.commercialLockFlag && !commercialLockEnabled) {
       const report: ServiceHealthReport = {
         id,
-        state: 'disabled',
+        state: 'blocked',
         ok: false,
         missingRequired,
         missingOptional,
-        message: `${cfg.displayName}: commercial lock ${cfg.commercialLockFlag} is disabled.`,
-        checkedAtIso: new Date().toISOString(),
+        formatIssues,
+        commercialLockFlag: cfg.commercialLockFlag,
+        commercialLockEnabled: false,
+        deprecatedAliasesUsed,
+        message: `${cfg.displayName}: blocked — server-side lock ${cfg.commercialLockFlag} is disabled.`,
+        checkedAtIso: nowIso,
       };
-      recordAudit({ adapterId: id, action: 'activation_blocked', state: 'disabled', detail: report.message });
+      recordAudit({ adapterId: id, action: 'activation_blocked', state: 'blocked', detail: report.message });
       return report;
     }
     if (missingRequired.length > 0) {
       const report: ServiceHealthReport = {
         id,
-        state: 'disabled',
+        state: 'blocked',
         ok: false,
         missingRequired,
         missingOptional,
-        message: `${cfg.displayName}: missing mandatory config (${missingRequired.join(', ')}).`,
-        checkedAtIso: new Date().toISOString(),
+        formatIssues,
+        commercialLockFlag: cfg.commercialLockFlag,
+        commercialLockEnabled,
+        deprecatedAliasesUsed,
+        message: `${cfg.displayName}: blocked — missing mandatory config (${missingRequired.join(', ')}).`,
+        checkedAtIso: nowIso,
       };
-      recordAudit({ adapterId: id, action: 'activation_blocked', state: 'disabled', detail: report.message });
+      recordAudit({ adapterId: id, action: 'activation_blocked', state: 'blocked', detail: report.message });
       return report;
     }
+    if (formatIssues.length > 0) {
+      const report: ServiceHealthReport = {
+        id,
+        state: 'blocked',
+        ok: false,
+        missingRequired,
+        missingOptional,
+        formatIssues,
+        commercialLockFlag: cfg.commercialLockFlag,
+        commercialLockEnabled,
+        deprecatedAliasesUsed,
+        message: `${cfg.displayName}: blocked — invalid config format (${formatIssues.map((i) => `${i.key}:${i.reason}`).join(', ')}).`,
+        checkedAtIso: nowIso,
+      };
+      recordAudit({ adapterId: id, action: 'activation_blocked', state: 'blocked', detail: report.message });
+      return report;
+    }
+
+    // Env presence alone NEVER implies live connectivity; requires async probe
     const report: ServiceHealthReport = {
       id,
-      state: 'production',
+      state: 'configuration_valid',
       ok: true,
       missingRequired: [],
       missingOptional,
-      message: `${cfg.displayName}: production configuration validated.`,
-      checkedAtIso: new Date().toISOString(),
+      formatIssues: [],
+      commercialLockFlag: cfg.commercialLockFlag,
+      commercialLockEnabled,
+      deprecatedAliasesUsed,
+      message: `${cfg.displayName}: configuration validated (run connection probe before marking operational).`,
+      checkedAtIso: nowIso,
     };
-    recordAudit({ adapterId: id, action: 'health_check', state: 'production', detail: report.message });
+    recordAudit({ adapterId: id, action: 'health_check', state: 'configuration_valid', detail: report.message });
     return report;
   }
 
+  // Non-live default evaluation
+  const explicitTarget =
+    requestedState === 'sandbox'
+      ? 'sandbox_ready'
+      : requestedState === 'disabled'
+        ? 'disabled'
+        : requestedState;
+
+  let resolvedState: ServiceLifecycleState;
+  if (explicitTarget) {
+    resolvedState = explicitTarget;
+  } else if (cfg.commercialLockFlag && !commercialLockEnabled) {
+    resolvedState = cfg.defaultState === 'sandbox_ready' ? 'sandbox_ready' : 'disabled';
+  } else if (
+    cfg.requiredInProduction.length > 0 &&
+    missingRequired.length === 0 &&
+    formatIssues.length === 0 &&
+    isConfiguredValue(env[cfg.requiredInProduction[0]])
+  ) {
+    resolvedState = 'configuration_valid';
+  } else {
+    resolvedState = cfg.defaultState;
+  }
+
+  const message =
+    resolvedState === 'sandbox_ready'
+      ? `${cfg.displayName}: sandbox ready (no live external calls).`
+      : resolvedState === 'configuration_valid'
+        ? `${cfg.displayName}: configuration valid (live probe not yet executed).`
+        : resolvedState === 'disabled'
+          ? `${cfg.displayName}: disabled by server-side safety lock.`
+          : `${cfg.displayName}: not configured (optional service safely inactive).`;
+
   const report: ServiceHealthReport = {
     id,
-    state: target,
-    ok: true,
+    state: resolvedState,
+    ok: resolvedState !== 'blocked' && resolvedState !== 'degraded',
     missingRequired,
     missingOptional,
-    message:
-      target === 'sandbox'
-        ? `${cfg.displayName}: sandbox mode active (no live external calls).`
-        : `${cfg.displayName}: safely disabled (optional configuration not set).`,
-    checkedAtIso: new Date().toISOString(),
+    formatIssues,
+    commercialLockFlag: cfg.commercialLockFlag,
+    commercialLockEnabled,
+    deprecatedAliasesUsed,
+    message,
+    checkedAtIso: nowIso,
   };
-  recordAudit({ adapterId: id, action: 'health_check', state: target, detail: report.message });
+  recordAudit({ adapterId: id, action: 'health_check', state: resolvedState, detail: report.message });
   return report;
 }
 
@@ -411,4 +632,273 @@ export function buildDeterministicIdempotencyKey(
 ): string {
   const safe = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'item';
   return `${adapterId}:${safe(entityType)}:${safe(entityId)}`;
+}
+
+async function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Creates an executable adapter instance with separated config validation,
+ * connection verification, authentication verification, retry/backoff execution,
+ * idempotency replay protection, and redacted audit logging.
+ */
+export function getExecutableAdapter(id: ServiceAdapterId): ExecutableServiceAdapter {
+  const config = SERVICE_ADAPTER_REGISTRY[id];
+
+  const validateConfig = (env: EnvRecord, requestedState?: ServiceTargetMode) =>
+    evaluateServiceAdapter(id, env, requestedState);
+
+  const verifyConnection = async (
+    env: EnvRecord,
+    probeFn?: () => Promise<AdapterProbeResult>,
+  ): Promise<ServiceHealthReport> => {
+    const base = evaluateServiceAdapter(id, env, 'connection_verified');
+    if (base.state === 'blocked') return base;
+
+    if (!probeFn) {
+      const report: ServiceHealthReport = {
+        ...base,
+        state: 'sandbox_ready',
+        ok: true,
+        message: `${config.displayName}: config valid; no live network probe bound (sandbox mode).`,
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'connection_probe', state: 'sandbox_ready', detail: report.message });
+      return report;
+    }
+
+    const start = Date.now();
+    try {
+      const res = await probeFn();
+      const latencyMs = res.latencyMs ?? Math.max(0, Date.now() - start);
+      const nextState: ServiceLifecycleState = res.ok ? 'connection_verified' : 'degraded';
+      const report: ServiceHealthReport = {
+        ...base,
+        state: nextState,
+        ok: res.ok,
+        latencyMs,
+        message: redactDiagnosticText(
+          res.detail ||
+            (res.ok
+              ? `${config.displayName}: live connection verified (${latencyMs}ms).`
+              : `${config.displayName}: connection probe failed.`),
+        ),
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'connection_probe', state: nextState, detail: report.message });
+      return report;
+    } catch (err) {
+      const latencyMs = Math.max(0, Date.now() - start);
+      const report: ServiceHealthReport = {
+        ...base,
+        state: 'degraded',
+        ok: false,
+        latencyMs,
+        message: redactDiagnosticText(
+          `${config.displayName}: probe error — ${err instanceof Error ? err.message : 'unknown error'}`,
+        ),
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'connection_probe', state: 'degraded', detail: report.message });
+      return report;
+    }
+  };
+
+  const verifyAuthentication = async (
+    env: EnvRecord,
+    authProbeFn?: () => Promise<AdapterProbeResult>,
+  ): Promise<ServiceHealthReport> => {
+    const base = evaluateServiceAdapter(id, env, 'operational');
+    if (base.state === 'blocked') return base;
+    if (!authProbeFn) {
+      const report: ServiceHealthReport = {
+        ...base,
+        state: 'configuration_valid',
+        ok: true,
+        message: `${config.displayName}: auth probe not executed (config syntax checked only).`,
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'auth_probe', state: 'configuration_valid', detail: report.message });
+      return report;
+    }
+    const start = Date.now();
+    try {
+      const res = await authProbeFn();
+      const latencyMs = res.latencyMs ?? Math.max(0, Date.now() - start);
+      const nextState: ServiceLifecycleState = res.ok ? 'operational' : 'blocked';
+      const report: ServiceHealthReport = {
+        ...base,
+        state: nextState,
+        ok: res.ok,
+        latencyMs,
+        message: redactDiagnosticText(
+          res.detail ||
+            (res.ok
+              ? `${config.displayName}: authentication verified (${latencyMs}ms).`
+              : `${config.displayName}: authentication rejected.`),
+        ),
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'auth_probe', state: nextState, detail: report.message });
+      return report;
+    } catch (err) {
+      const report: ServiceHealthReport = {
+        ...base,
+        state: 'degraded',
+        ok: false,
+        latencyMs: Math.max(0, Date.now() - start),
+        message: redactDiagnosticText(
+          `${config.displayName}: auth probe error — ${err instanceof Error ? err.message : 'unknown error'}`,
+        ),
+        checkedAtIso: new Date().toISOString(),
+      };
+      recordAudit({ adapterId: id, action: 'auth_probe', state: 'degraded', detail: report.message });
+      return report;
+    }
+  };
+
+  const execute = async <TData = Record<string, unknown>>(
+    env: EnvRecord,
+    request: AdapterExecuteRequest,
+    liveHandler?: () => Promise<TData>,
+    options?: { retryDelayMs?: number },
+  ): Promise<AdapterExecuteResult<TData>> => {
+    const idemKey = config.supportsIdempotency
+      ? request.idempotencyKey ||
+        buildDeterministicIdempotencyKey(id, request.entityType, `${request.operation}_${request.entityId}`)
+      : undefined;
+
+    if (idemKey && IDEMPOTENCY_CACHE.has(idemKey)) {
+      const cached = IDEMPOTENCY_CACHE.get(idemKey)!;
+      recordAudit({
+        adapterId: id,
+        action: 'idempotent_replay',
+        state: 'sandbox_ready',
+        idempotencyKey: idemKey,
+        detail: `${config.displayName}: replayed idempotent result for ${request.operation}.`,
+      });
+      return {
+        ok: true,
+        state: liveHandler ? 'operational' : 'sandbox_ready',
+        mode: liveHandler ? 'live' : 'sandbox',
+        replayed: true,
+        attempts: 0,
+        idempotencyKey: idemKey,
+        data: cached.data as TData,
+        message: `Idempotent replay for ${idemKey}.`,
+      };
+    }
+
+    const check = evaluateServiceAdapter(id, env, liveHandler ? 'operational' : 'sandbox_ready');
+
+    // No live handler or blocked live call -> either block (if commercial lock off during live execution) or sandbox fallback
+    if (!liveHandler) {
+      const sandboxData = {
+        sandbox: true,
+        adapterId: id,
+        operation: request.operation,
+        entityType: request.entityType,
+        entityId: request.entityId,
+        simulatedAt: new Date().toISOString(),
+      } as unknown as TData;
+      if (idemKey) IDEMPOTENCY_CACHE.set(idemKey, { data: sandboxData, atIso: new Date().toISOString() });
+      recordAudit({
+        adapterId: id,
+        action: 'sandbox_op',
+        state: 'sandbox_ready',
+        idempotencyKey: idemKey,
+        attempts: 1,
+        detail: `${config.displayName}: sandbox ${request.operation} (${request.entityType}:${request.entityId}).`,
+      });
+      return {
+        ok: true,
+        state: 'sandbox_ready',
+        mode: 'sandbox',
+        replayed: false,
+        attempts: 1,
+        idempotencyKey: idemKey,
+        data: sandboxData,
+        message: `${config.displayName}: executed safely in sandbox mode.`,
+      };
+    }
+
+    if (check.state === 'blocked') {
+      return {
+        ok: false,
+        state: 'blocked',
+        mode: 'blocked',
+        replayed: false,
+        attempts: 0,
+        idempotencyKey: idemKey,
+        message: check.message,
+      };
+    }
+
+    const maxAttempts = Math.max(1, config.retryPolicy.maxRetries + 1);
+    const baseDelay = options?.retryDelayMs ?? Math.min(config.retryPolicy.backoffMs, 250);
+    let lastError = 'Unknown adapter error';
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const data = await liveHandler();
+        if (idemKey) IDEMPOTENCY_CACHE.set(idemKey, { data, atIso: new Date().toISOString() });
+        recordAudit({
+          adapterId: id,
+          action: 'execute_ok',
+          state: 'operational',
+          idempotencyKey: idemKey,
+          attempts: attempt,
+          detail: `${config.displayName}: live ${request.operation} succeeded (attempt ${attempt}).`,
+        });
+        return {
+          ok: true,
+          state: 'operational',
+          mode: 'live',
+          replayed: false,
+          attempts: attempt,
+          idempotencyKey: idemKey,
+          data,
+          message: `${config.displayName}: live operation succeeded.`,
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        if (attempt < maxAttempts) {
+          await sleep(baseDelay * attempt);
+        }
+      }
+    }
+
+    const safeError = redactDiagnosticText(lastError);
+    recordAudit({
+      adapterId: id,
+      action: 'execute_failed',
+      state: 'degraded',
+      idempotencyKey: idemKey,
+      attempts: maxAttempts,
+      detail: `${config.displayName}: failed after ${maxAttempts} attempts — ${safeError}`,
+    });
+    return {
+      ok: false,
+      state: 'degraded',
+      mode: 'live',
+      replayed: false,
+      attempts: maxAttempts,
+      idempotencyKey: idemKey,
+      message: `${config.displayName}: degraded after ${maxAttempts} attempts (${safeError}).`,
+    };
+  };
+
+  return {
+    config,
+    validateConfig,
+    verifyConnection,
+    verifyAuthentication,
+    execute,
+  };
+}
+
+export function listExecutableAdapters(): ExecutableServiceAdapter[] {
+  return listServiceAdapters().map((cfg) => getExecutableAdapter(cfg.id));
 }

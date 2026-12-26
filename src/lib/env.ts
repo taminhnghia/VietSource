@@ -51,7 +51,8 @@ export function getFeatureFlags(env: AppEnvironment = resolveAppEnvironment()): 
     buyingOfficeEnabled: parseBool(import.meta.env.VITE_FLAG_BUYING_OFFICE, true),
     onboardingEnabled: parseBool(import.meta.env.VITE_FLAG_ONBOARDING, true),
     exportCollectionsEnabled: parseBool(import.meta.env.VITE_FLAG_EXPORT_COLLECTIONS, true),
-    // Safety lock: real money movement remains strictly disabled in demo/staging
+    // UI display locks only: authoritative enforcement lives on the server (REAL_*_ENABLED in configContract.ts).
+    // Real money movement remains strictly disabled in demo/staging and public builds.
     realPaymentsEnabled: isLive && parseBool(import.meta.env.VITE_FLAG_REAL_PAYMENTS, false),
     realEscrowEnabled: isLive && parseBool(import.meta.env.VITE_FLAG_REAL_ESCROW, false),
     realFactoringEnabled: isLive && parseBool(import.meta.env.VITE_FLAG_REAL_FACTORING, false),
