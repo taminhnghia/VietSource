@@ -24,6 +24,7 @@ import {
   saveSearchQuery,
 } from '../../src/lib/marketplaceFilters';
 import { DEMO_PRODUCTS } from '../../src/data/seedCatalog';
+import { CATEGORY_LABELS, TRANSLATIONS } from '../../src/i18n/translations';
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -215,5 +216,22 @@ describe('Hardened Marketplace Filters & Scoped Saved Searches (SMP13 Phase 05)'
     expect(loadSavedSearches(store, 'user_b')).toEqual(['Acacia Decking']);
     expect(removeSavedSearch('Specialty Arabica', store, 'user_a')).toEqual([]);
     expect(loadSavedSearches(store, 'user_b')).toEqual(['Acacia Decking']);
+  });
+});
+
+describe('i18n Dictionary & Category Parity (SMP13 Section 09)', () => {
+  it('ensures every translation key and category label is present and non-empty across all locales', () => {
+    const baseKeys = Object.keys(TRANSLATIONS.vi).sort();
+    const baseCatKeys = Object.keys(CATEGORY_LABELS.vi).sort();
+    for (const lang of ['vi', 'en', 'zh', 'ja', 'ko'] as const) {
+      expect(Object.keys(TRANSLATIONS[lang]).sort()).toEqual(baseKeys);
+      for (const key of baseKeys) {
+        expect(String(TRANSLATIONS[lang][key as keyof typeof TRANSLATIONS.vi]).trim().length).toBeGreaterThan(0);
+      }
+      expect(Object.keys(CATEGORY_LABELS[lang]).sort()).toEqual(baseCatKeys);
+      for (const cat of baseCatKeys) {
+        expect(String(CATEGORY_LABELS[lang][cat as keyof typeof CATEGORY_LABELS.vi]).trim().length).toBeGreaterThan(0);
+      }
+    }
   });
 });

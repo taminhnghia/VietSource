@@ -58,6 +58,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
   const [orgName, setOrgName] = useState('');
   const [orgType, setOrgType] = useState<EnterpriseOrgType>('buyer_enterprise');
   const [orgCountry, setOrgCountry] = useState('Vietnam');
+  const [creatingOrg, setCreatingOrg] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<EnterpriseRole>('procurement_lead');
 
@@ -132,7 +133,9 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
   ]);
 
   const handleCreateOrg = async () => {
-    if (orgName.trim().length < 2) return;
+    if (orgName.trim().length < 2 || creatingOrg) return;
+    setErrorMsg(null);
+    setNotice(null);
     if (!user) {
       setOrgs((prev) => [
         {
@@ -151,9 +154,11 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
       setNotice(isVi ? 'Đã thêm tổ chức ở chế độ Sandbox.' : 'Added organization in Sandbox mode.');
       return;
     }
+    setCreatingOrg(true);
     try {
       const id = await createEnterpriseOrg({
         ownerUid: user.uid,
+        ownerEmail: user.email || undefined,
         name: orgName,
         orgType,
         country: orgCountry,
@@ -164,14 +169,24 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
       setOrgs(list);
       setActiveOrgId(id);
       setOrgName('');
-      setNotice(isVi ? 'Đã tạo tổ chức trên Firestore (chưa xác thực KYC).' : 'Organization saved to Firestore (pending KYC).');
+      appendLog(`Created organization ${id}`);
+      setNotice(
+        isVi
+          ? 'Đã tạo tổ chức trên Firestore (chưa xác thực KYC).'
+          : 'Organization saved to Firestore (pending KYC).',
+      );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Create organization failed.');
+      const message = err instanceof Error ? err.message : 'Create organization failed.';
+      setErrorMsg(message);
+    } finally {
+      setCreatingOrg(false);
     }
   };
 
   const handleInvite = async () => {
     if (!inviteEmail.includes('@')) return;
+    setErrorMsg(null);
+    setNotice(null);
     if (!user || activeOrg.id.startsWith('demo_') || activeOrg.id.startsWith('local_')) {
       setNotice(
         isVi
@@ -184,17 +199,20 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
     try {
       await inviteOrgMember(activeOrg.id, inviteEmail, inviteRole);
       setMembers(await fetchOrgMembers(activeOrg.id));
+      appendLog(`Invited ${inviteEmail} (${inviteRole})`);
       setNotice(isVi ? `Đã lưu lời mời ${inviteEmail} vào tổ chức.` : `Saved invite for ${inviteEmail}.`);
       setInviteEmail('');
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Invite failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Invite failed.');
     }
   };
 
   const handleCreateRequisition = async () => {
     if (reqTitle.trim().length < 3) return;
+    setErrorMsg(null);
+    setNotice(null);
     if (splitEnabled && !splitCheck.valid) {
-      setNotice(
+      setErrorMsg(
         isVi
           ? `Tỷ lệ chia đơn (Split Award) phải bằng đúng 100% (hiện tại: ${splitCheck.totalPct}%).`
           : `Split award percentages must total exactly 100% (currently ${splitCheck.totalPct}%).`,
@@ -235,9 +253,10 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
       });
       setReqs(await fetchMyRequisitions(user.uid));
       setReqTitle('');
+      appendLog(`Submitted requisition for ${activeOrg.name}`);
       setNotice(isVi ? 'Đã gửi yêu cầu thu mua chờ duyệt trên Firestore.' : 'Submitted requisition to Firestore for approval.');
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Requisition create failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Requisition create failed.');
     }
   };
 
@@ -300,6 +319,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
             </p>
           </div>
           <select
+            data-testid="enterprise-org-select"
             aria-label={isVi ? 'Chuyển không gian làm việc' : 'Switch workspace'}
             value={activeOrg.id}
             onChange={(e) => setActiveOrgId(e.target.value)}
@@ -339,13 +359,21 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
+          <div
+            role="alert"
+            data-testid="enterprise-error"
+            className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900"
+          >
             {errorMsg}
           </div>
         )}
 
         {notice && (
-          <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+          <div
+            role="status"
+            data-testid="enterprise-notice"
+            className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900"
+          >
             {notice}
           </div>
         )}
@@ -359,6 +387,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
               </div>
               <input
                 type="text"
+                data-testid="enterprise-org-name-input"
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder={isVi ? 'Tên doanh nghiệp...' : 'Organization name...'}
@@ -386,10 +415,18 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
               </div>
               <button
                 type="button"
+                data-testid="enterprise-org-create-btn"
+                disabled={creatingOrg}
                 onClick={handleCreateOrg}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF]"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50"
               >
-                {isVi ? 'Tạo không gian tổ chức' : 'Create Organization'}
+                {creatingOrg
+                  ? isVi
+                    ? 'Đang lưu...'
+                    : 'Saving...'
+                  : isVi
+                    ? 'Tạo không gian tổ chức'
+                    : 'Create Organization'}
               </button>
               <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-600">
                 <span className="font-semibold text-[#0F294A]">{isVi ? 'Phòng ban:' : 'Departments:'}</span>{' '}
@@ -408,6 +445,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="email"
+                  data-testid="enterprise-invite-email-input"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="member@company.com"
@@ -427,6 +465,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
               </div>
               <button
                 type="button"
+                data-testid="enterprise-invite-submit-btn"
                 onClick={handleInvite}
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#0F294A] rounded-lg hover:bg-[#1E3A5F]"
               >
@@ -440,12 +479,16 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
                 ))}
               </div>
               {members.length > 0 && (
-                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                <div data-testid="enterprise-member-list" className="pt-2 border-t border-slate-200 space-y-1.5">
                   <div className="text-[11px] font-bold text-[#0F294A]">
                     {isVi ? `Thành viên tổ chức (${members.length})` : `Organization Members (${members.length})`}
                   </div>
                   {members.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between gap-2 text-[11px] p-2 rounded bg-slate-50 border border-slate-100">
+                    <div
+                      key={m.id}
+                      data-testid="enterprise-member-row"
+                      className="flex items-center justify-between gap-2 text-[11px] p-2 rounded bg-slate-50 border border-slate-100"
+                    >
                       <div className="min-w-0">
                         <div className="font-semibold text-[#0F294A] truncate">{m.email}</div>
                         <div className="text-slate-500">{m.role} · {m.status}</div>
@@ -460,15 +503,19 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
                             {isVi ? 'Chấp nhận' : 'Accept'}
                           </button>
                         )}
-                        {m.status !== 'revoked' && activeOrg.ownerUid === user?.uid && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeMember(m)}
-                            className="px-2 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-800 rounded"
-                          >
-                            {isVi ? 'Thu hồi' : 'Revoke'}
-                          </button>
-                        )}
+                        {m.role !== 'owner' &&
+                          m.memberUid !== activeOrg.ownerUid &&
+                          m.status !== 'revoked' &&
+                          activeOrg.ownerUid === user?.uid && (
+                            <button
+                              type="button"
+                              data-testid={`enterprise-revoke-${m.email}`}
+                              onClick={() => handleRevokeMember(m)}
+                              className="px-2 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-800 rounded"
+                            >
+                              {isVi ? 'Thu hồi' : 'Revoke'}
+                            </button>
+                          )}
                       </div>
                     </div>
                   ))}
@@ -494,6 +541,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
               </div>
               <input
                 type="text"
+                data-testid="enterprise-req-title-input"
                 value={reqTitle}
                 onChange={(e) => setReqTitle(e.target.value)}
                 placeholder={isVi ? 'VD: Thu mua Q2 - Bao bì Kraft & Cà phê Robusta' : 'e.g. Q2 Sourcing - Kraft Bags & Robusta'}
@@ -581,6 +629,7 @@ export function EnterpriseCenter({ suppliers, lang, currency }: EnterpriseCenter
 
               <button
                 type="button"
+                data-testid="enterprise-req-submit-btn"
                 onClick={handleCreateRequisition}
                 className="w-full py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF]"
               >

@@ -7,14 +7,22 @@
 4. **3 Moderate Transitive Dependency Advisories (`glob`, `minimatch`)** — **RESOLVED**: `bun audit --json` returns `{}` (0 advisories across all severities).
 5. **Firestore Subscription Stability (`MatchNotificationBell` & `SmartTradeRoom`) & `EnterpriseCenter` Member List Refresh** — **RESOLVED**.
 
-## Fixed Locally — Pending CI Confirmation
-- **`playwright-auth-e2e` (CI `51809889657`, Job `160172358287`)**: Test clicked `Buying Office` (`BuyingOfficeHub`) instead of `Enterprise OS` (`EnterpriseCenter`), causing `Organization name...` never to mount. Also scoped desktop `Admin` and `Sign Out` buttons to `<aside>` so hidden mobile `lg:hidden` buttons are never targeted first. Fixed in `tests/e2e-auth/authenticated-workflows.spec.ts`.
+## Fixed Locally — Pending CI Confirmation (`51928277798` → Re-Run)
+- **P0 `playwright-auth-e2e` (`160551459939`, line 281 `Organization saved to Firestore`)**:
+  - `firestore.rules` wrapped `/organizations/{orgId}` `allow list` inside helper `isOrgActiveMember(resource.data)`, breaking static query evaluation on `fetchMyOrganizations()` queries (`ownerUid ==` and `memberUids array-contains`). Fixed with flat predicates while keeping `isOrgActiveMember` on `allow get`.
+  - `EnterpriseCenter.tsx` routed `catch` errors to `setNotice(...)` instead of `setErrorMsg(...)`, masking permission errors. Fixed with `setErrorMsg`, `creatingOrg` guard, owner `Revoke` guard, and stable `data-testid` selectors.
+  - `enterpriseService.ts` now persists an explicit active `owner` membership doc in `/organizations/{id}/members/{ownerUid}`.
+  - `tests/e2e-auth/authenticated-workflows.spec.ts` updated to stable `data-testid` assertions + `expect.poll` persistence verification + Test 3 `buyerOrgId` precondition guard.
+  - `tests/integration/business-acceptance.ts` extended with checks 21–23 covering `organizations` `list` queries.
+- **Unbundled `/src/assets/(.*)` Cache Header (`vercel.json`)**: Changed from 1-year `immutable` to `public, max-age=3600, must-revalidate` so updated unbundled assets do not stay stale.
+- **Map Tile Cache Policy (`vite.config.ts`)**: Capped `free-map-tiles-cache` at `maxEntries: 60` / `1 day` (down from `220` / `14 days`).
+- **GitHub Actions Deprecation Warning**: Upgraded `actions/setup-java@v4` → `actions/setup-java@v5` in `.github/workflows/security-tests.yml`.
 
-## Low / Non-Blocking Technical Follow-Ups
-- **Chunk Splitting Warning**: `index` (`1,507 kB`), `WorkspaceConsole` (`798 kB`), and `SuppliersDirectoryView` (`545 kB`) exceed Vite's 500 kB warning threshold (post-pilot optimization).
-- **Vite Config Deprecation Warning**: `vite.config.ts:110` uses `__dirname` instead of `import.meta.dirname`.
+## Remaining Environment & Release Constraints
+- **Container Limitations**: `java`, `chromium`, and Lighthouse are absent inside this container, so Firestore Emulator tests, Playwright E2E, and Lighthouse audits must run in CI / external environment after pushing.
+- **Version Metadata Intentionally Held (`v4.8.0` / `v5.9.0-rc.1`)**: Existing unit and smoke tests assert `'4.8.0'` / `'v5.9.0-rc.1'`. Keep constants aligned until all `4/4` CI jobs pass before bumping to target `V6.0.0-RC2`.
+- **Real-Device & Accessibility QA**: iOS Safari, Android Chrome, and manual keyboard/screen-reader pass required before external pilot launch (see `docs/ONE_TIME_SERVICE_SETUP.md`).
 - **Vercel `/api/nonexistent-endpoint` Content-Type**: Returns Vercel edge plain-text `404 NOT_FOUND` (real API routes all return JSON).
-- **Real-Device & Accessibility QA**: iOS Safari, Android Chrome, and manual keyboard/screen-reader pass required before external pilot launch (see `docs/PRODUCTION_SETUP_TIM.md`).
 
 ## Locked Commercial Capabilities (By Design)
-- Real payments, escrow custody, invoice factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), live external sync (`liveSyncEnabled: false`), and automated legal approvals remain disabled until licensed partners and TIM's Group C sign-off are complete.
+- Real payments, escrow custody, invoice factoring, credit underwriting, commission payouts, paid AI (`AI_ENABLED=false`), live external sync (`liveSyncEnabled: false`), and automated legal approvals remain disabled server-side until licensed partners and TIM's sign-off are complete.

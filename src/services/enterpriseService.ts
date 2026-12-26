@@ -285,6 +285,7 @@ export function computeSupplierScorecard(suppliers: SupplierStorefront[]): Suppl
 
 export async function createEnterpriseOrg(params: {
   ownerUid: string;
+  ownerEmail?: string;
   name: string;
   orgType: EnterpriseOrgType;
   country: string;
@@ -309,6 +310,18 @@ export async function createEnterpriseOrg(params: {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  // Persist explicit owner membership record for complete RBAC auditability
+  const normalizedOwnerEmail = (params.ownerEmail || '').trim().toLowerCase().slice(0, 180);
+  if (normalizedOwnerEmail.length >= 5) {
+    await setDoc(doc(db, 'organizations', id, 'members', params.ownerUid), {
+      email: normalizedOwnerEmail,
+      role: 'owner',
+      status: 'active',
+      memberUid: params.ownerUid,
+      acceptedAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+    });
+  }
   return id;
 }
 

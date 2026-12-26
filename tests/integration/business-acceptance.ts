@@ -16,12 +16,16 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 
 async function runBusinessAcceptanceSuite() {
@@ -225,6 +229,28 @@ async function runBusinessAcceptanceSuite() {
         status: 'rolled_back',
         updatedAt: serverTimestamp(),
       })));
+    await step(21, 'Owner lists organizations via ownerUid equality query', async () => {
+      const snap = await assertSucceeds(
+        getDocs(query(collection(buyerDb, 'organizations'), where('ownerUid', '==', 'buyerOrg1'))),
+      );
+      if (!snap.docs.some((d) => d.id === 'org_pilot_1')) {
+        throw new Error('Expected org_pilot_1 in ownerUid list query');
+      }
+    });
+    await step(22, 'Owner lists organizations via memberUids array-contains query', async () => {
+      const snap = await assertSucceeds(
+        getDocs(
+          query(collection(buyerDb, 'organizations'), where('memberUids', 'array-contains', 'buyerOrg1')),
+        ),
+      );
+      if (!snap.docs.some((d) => d.id === 'org_pilot_1')) {
+        throw new Error('Expected org_pilot_1 in memberUids array-contains list query');
+      }
+    });
+    await step(23, 'Cross-tenant supplier denied organizations ownerUid list query', () =>
+      assertFails(
+        getDocs(query(collection(supplierDb, 'organizations'), where('ownerUid', '==', 'buyerOrg1'))),
+      ));
 
     const passed = results.filter((r) => r.ok).length;
     const failed = results.filter((r) => !r.ok);

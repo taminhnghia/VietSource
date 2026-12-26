@@ -1,5 +1,14 @@
 # Changelog — VietSource Global
 
+## [4.8.0] / v5.9.0-rc.1 (Target: V6.0.0-RC2 — P0 CI Fix & Final Hardening) — 2026-12-26
+**Status**: Holds `v5.9.0-rc.1` (**HOLD** pending 4/4 green CI after pushing P0 fix — **3/4 CI jobs green** on run `51928277798`, commit `616583489e6859b5a0d9a3b7c90f1396b29f7617`).
+
+### Fixed & Verified
+- **P0 Auth E2E (`160551459939`, line 281 `Organization saved to Firestore`)**: Simplified `/organizations/{orgId}` `allow list` in `firestore.rules` to flat predicates so Firestore static query evaluation allows `ownerUid ==` and `memberUids array-contains` queries (`allow get` keeps `isOrgActiveMember`). Routed `EnterpriseCenter.tsx` `catch` errors to `setErrorMsg(...)` instead of `setNotice(...)`, added `creatingOrg` double-submit guard, prevented owner self-revocation, persisted explicit active `owner` membership doc in `enterpriseService.ts`, and upgraded `authenticated-workflows.spec.ts` to stable `data-testid` selectors + `expect.poll` checks.
+- **Regression Coverage**: Added checks 21–23 to `tests/integration/business-acceptance.ts` (`organizations` `list` queries + cross-tenant denial) and 5-locale i18n parity test in `tests/unit/configAndAdapters.test.ts`.
+- **Cache & CI Hardening**: Changed `/src/assets/(.*)` in `vercel.json` to `public, max-age=3600, must-revalidate`, capped map tile cache in `vite.config.ts` (`60` entries / `1 day`), and upgraded `actions/setup-java@v4` → `@v5`.
+- **Local Verification**: `tsc --noEmit` PASS, **`62/62` unit tests (692 assertions, 8 files)**, `eslint firestore.rules` PASS, `vite build` (`1.79s`, 0 warnings, `69` PWA precache entries / `3475.67 KiB`, `dist/` `7.6M`), `verify:assets` (35/35), `bun audit --json` → `{}` (0 advisories), `ZERO_SECRETS_OK`.
+
 ## [4.8.0] / v5.9.0-rc.1 (Super Mega Prompt 13 — Ultimate Completion, Real Functionality & Production Preparation) — 2026-12-26
 **Status**: Holds `v5.9.0-rc.1` (**HOLD** pending 4/4 green CI for `V6.0 Code Complete – Configuration Ready` — **3/4 CI jobs green** on run `51813159949`).
 

@@ -100,7 +100,7 @@ export default defineConfig(() => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'free-map-tiles-cache',
-                expiration: { maxEntries: 220, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

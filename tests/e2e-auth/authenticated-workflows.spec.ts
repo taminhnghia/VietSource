@@ -273,20 +273,58 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     const enterpriseTabBtn = page.getByRole('button', { name: /enterprise os/i });
     await enterpriseTabBtn.scrollIntoViewIfNeeded();
     await enterpriseTabBtn.click();
-    await expect(page.getByPlaceholder('Organization name...')).toBeVisible({ timeout: 15_000 });
+    const orgInput = page.getByTestId('enterprise-org-name-input');
+    const orgCreateBtn = page.getByTestId('enterprise-org-create-btn');
+    const orgSelect = page.getByTestId('enterprise-org-select');
+    await expect(orgInput).toBeVisible({ timeout: 15_000 });
 
-    // Create two persisted organizations and switch between them
-    await page.getByPlaceholder('Organization name...').fill('Nordic Roasters GmbH');
-    await page.getByRole('button', { name: 'Create Organization' }).click();
-    await expect(page.getByText(/Organization saved to Firestore/i)).toBeVisible({ timeout: 10_000 });
+    // Create first persisted organization and verify BOTH UI + Firestore doc + owner membership
+    await orgInput.fill('Nordic Roasters GmbH');
+    await orgCreateBtn.click();
 
-    await page.getByPlaceholder('Organization name...').fill('EU Specialty Branch');
-    await page.getByRole('button', { name: 'Create Organization' }).click();
-    await expect(page.getByText(/Organization saved to Firestore/i)).toBeVisible({ timeout: 10_000 });
+    await expect
+      .poll(
+        async () => {
+          const errEl = page.getByTestId('enterprise-error');
+          if (await errEl.isVisible().catch(() => false)) {
+            throw new Error(`EnterpriseCenter reported error: ${await errEl.textContent()}`);
+          }
+          const docs = await readFirestoreCollectionAdmin('organizations');
+          return docs.find(
+            (d) =>
+              String(d.fields?.name?.stringValue || '') === 'Nordic Roasters GmbH' &&
+              String(d.fields?.ownerUid?.stringValue || '') === buyerAccount.localId,
+          )?.name;
+        },
+        { timeout: 15_000, message: 'First org document must persist in Firestore with ownerUid' },
+      )
+      .toBeTruthy();
 
-    const orgSelect = page.locator('select[aria-label="Switch workspace"]');
-    await expect(orgSelect).toContainText('Nordic Roasters GmbH');
-    await expect(orgSelect).toContainText('EU Specialty Branch');
+    await expect(orgSelect).toContainText('Nordic Roasters GmbH', { timeout: 10_000 });
+
+    // Create second persisted organization to verify switching
+    await orgInput.fill('EU Specialty Branch');
+    await orgCreateBtn.click();
+
+    await expect
+      .poll(
+        async () => {
+          const errEl = page.getByTestId('enterprise-error');
+          if (await errEl.isVisible().catch(() => false)) {
+            throw new Error(`EnterpriseCenter reported error: ${await errEl.textContent()}`);
+          }
+          const docs = await readFirestoreCollectionAdmin('organizations');
+          return docs.some(
+            (d) =>
+              String(d.fields?.name?.stringValue || '') === 'EU Specialty Branch' &&
+              String(d.fields?.ownerUid?.stringValue || '') === buyerAccount.localId,
+          );
+        },
+        { timeout: 15_000, message: 'Second org document must persist in Firestore' },
+      )
+      .toBeTruthy();
+
+    await expect(orgSelect).toContainText('EU Specialty Branch', { timeout: 10_000 });
 
     const orgDocs = await readFirestoreCollectionAdmin('organizations');
     const primaryOrg = orgDocs.find(
@@ -294,42 +332,67 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     );
     expect(primaryOrg).toBeTruthy();
     buyerOrgId = primaryOrg!.name.split('/').pop()!;
+
+    // Verify owner membership document persisted with role='owner' and status='active'
+    await expect
+      .poll(
+        async () => {
+          const mems = await readFirestoreCollectionAdmin(`organizations/${buyerOrgId}/members`);
+          return mems.some(
+            (d) =>
+              String(d.fields?.memberUid?.stringValue || '') === buyerAccount.localId &&
+              String(d.fields?.role?.stringValue || '') === 'owner' &&
+              String(d.fields?.status?.stringValue || '') === 'active',
+          );
+        },
+        { timeout: 10_000, message: 'Owner membership record must persist in Firestore' },
+      )
+      .toBeTruthy();
+
     await orgSelect.selectOption(buyerOrgId);
 
-    // Invite team member -> appears immediately in member list -> revoke
-    await page.getByPlaceholder('member@company.com').fill('staff1@pilot.test');
-    await page.getByRole('button', { name: 'Send Invite' }).click();
-    await expect(page.getByText(/Saved invite for staff1@pilot\.test/i)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('staff1@pilot.test', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    // Invite team member -> appears immediately in member list -> revoke specifically staff1 (never owner)
+    await page.getByTestId('enterprise-invite-email-input').fill('staff1@pilot.test');
+    await page.getByTestId('enterprise-invite-submit-btn').click();
+    await expect(page.getByTestId('enterprise-member-list')).toContainText('staff1@pilot.test', {
+      timeout: 10_000,
+    });
 
-    // Revoke the invited member through the real UI
-    await page.getByRole('button', { name: 'Revoke' }).first().click();
-    await expect(page.getByText(/revoked/i).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('enterprise-revoke-staff1@pilot.test').click();
 
     // Verify member status persisted as revoked in Firestore
-    const memberDocs = await readFirestoreCollectionAdmin(`organizations/${buyerOrgId}/members`);
-    expect(
-      memberDocs.some(
-        (d) =>
-          String(d.fields?.email?.stringValue || '') === 'staff1@pilot.test' &&
-          String(d.fields?.status?.stringValue || '') === 'revoked',
-      ),
-    ).toBeTruthy();
+    await expect
+      .poll(
+        async () => {
+          const memberDocs = await readFirestoreCollectionAdmin(
+            `organizations/${buyerOrgId}/members`,
+          );
+          return memberDocs.some(
+            (d) =>
+              String(d.fields?.email?.stringValue || '') === 'staff1@pilot.test' &&
+              String(d.fields?.status?.stringValue || '') === 'revoked',
+          );
+        },
+        { timeout: 10_000, message: 'staff1@pilot.test must be revoked in Firestore' },
+      )
+      .toBeTruthy();
 
     // Switch to 17-Stage Procurement tab and submit requisition
     await page.getByRole('button', { name: '17-Stage Procurement' }).click();
-    await page
-      .getByPlaceholder('e.g. Q2 Sourcing - Kraft Bags & Robusta')
-      .fill('Q2 Specialty Robusta Container');
-    await page.getByRole('button', { name: 'Submit for Approval (Sandbox)' }).click();
-    await expect(page.getByText(/Submitted requisition to Firestore/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('enterprise-req-title-input').fill('Q2 Specialty Robusta Container');
+    await page.getByTestId('enterprise-req-submit-btn').click();
 
-    const reqDocs = await readFirestoreCollectionAdmin('procurement_requisitions');
-    expect(
-      reqDocs.some(
-        (d) => String(d.fields?.title?.stringValue || '') === 'Q2 Specialty Robusta Container',
-      ),
-    ).toBeTruthy();
+    await expect
+      .poll(
+        async () => {
+          const reqDocs = await readFirestoreCollectionAdmin('procurement_requisitions');
+          return reqDocs.some(
+            (d) => String(d.fields?.title?.stringValue || '') === 'Q2 Specialty Robusta Container',
+          );
+        },
+        { timeout: 10_000, message: 'Procurement requisition must persist in Firestore' },
+      )
+      .toBeTruthy();
 
     // Verify persistence across full browser reload
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -337,10 +400,12 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     const enterpriseReloadBtn = page.getByRole('button', { name: /enterprise os/i });
     await enterpriseReloadBtn.scrollIntoViewIfNeeded();
     await enterpriseReloadBtn.click();
-    await expect(page.locator('select[aria-label="Switch workspace"]')).toContainText(
-      'Nordic Roasters GmbH',
-      { timeout: 15_000 },
-    );
+    await expect(page.getByTestId('enterprise-org-select')).toContainText('Nordic Roasters GmbH', {
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId('enterprise-org-select')).toContainText('EU Specialty Branch', {
+      timeout: 15_000,
+    });
 
     // Check CSV Import tab renders cleanly
     await page.getByRole('button', { name: 'CSV Import' }).click();
@@ -368,8 +433,8 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     const supEnterpriseBtn = page.getByRole('button', { name: /enterprise os/i });
     await supEnterpriseBtn.scrollIntoViewIfNeeded();
     await supEnterpriseBtn.click();
-    await expect(page.locator('select[aria-label="Switch workspace"]')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('select[aria-label="Switch workspace"]')).not.toContainText(
+    await expect(page.getByTestId('enterprise-org-select')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('enterprise-org-select')).not.toContainText(
       'Nordic Roasters GmbH',
     );
 
@@ -385,6 +450,7 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     context,
     page,
   }) => {
+    expect(buyerOrgId, 'buyerOrgId must be populated by Test 1 before Test 3').toBeTruthy();
     // Seed a fresh invited record specifically for staff2@pilot.test in buyerOrgId
     await seedFirestoreDocAdmin(`organizations/${buyerOrgId}/members`, 'mem_e2e_staff2', {
       email: { stringValue: 'staff2@pilot.test' },
