@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { buildCanonicalVersionPayload } from '../src/lib/configContract';
+import { buildCanonicalVersionPayload } from '../src/lib/configContract.ts';
 
 export default function handler(req: IncomingMessage, res: ServerResponse): void {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
