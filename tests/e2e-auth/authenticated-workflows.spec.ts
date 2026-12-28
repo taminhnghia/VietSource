@@ -614,7 +614,9 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     // Navigate to RFQ hub and confirm authenticated view renders cleanly
     await page.goto(`${BASE_URL}/?page=rfq&lang=en`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page, 'rfq');
-    await expect(page.getByText(/RFQ/i).first()).toBeVisible();
+    // Assert the actual RFQ market, not the hidden compact header label at desktop widths.
+    await expect(page.getByRole('heading', { name: 'Global RFQ Sourcing Board', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Post New RFQ', exact: true })).toBeVisible();
 
     await signOutFromWorkspace(page);
   });
@@ -629,11 +631,18 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
 
     await signInViaEmulatorPopup(context, page, 'buyer1@pilot.test', 'Pilot Buyer One');
 
-    for (const tabRegex of [/^services$/i, /^partners$/i, /^onboarding$/i]) {
-      const btn = page.getByRole('button', { name: tabRegex }).first();
+    // The app-ready marker alone does not prove that the selected lazy hub rendered.
+    const hubs = [
+      { tab: 'Services', heading: 'Trade Services OS (19 Categories · 8 Models)' },
+      { tab: 'Partners', heading: 'Partner & Agent Network OS' },
+      { tab: 'Onboarding', heading: 'Onboarding & Capability Center' },
+    ] as const;
+    for (const hub of hubs) {
+      const btn = page.getByRole('button', { name: hub.tab, exact: true });
       await btn.scrollIntoViewIfNeeded();
       await btn.click();
-      await expect(page.locator('[data-app-ready="true"]')).toBeVisible({ timeout: 15_000 });
+      await waitForAppReady(page, 'suppliers');
+      await expect(page.getByRole('heading', { name: hub.heading, exact: true })).toBeVisible({ timeout: 15_000 });
     }
 
     await signOutFromWorkspace(page);
