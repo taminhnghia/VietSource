@@ -541,21 +541,35 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
       'VietSource Super Admin',
     );
 
-    // Explicitly switch to desktop sidebar Admin tab (mobile lg:hidden tab bar renders earlier in DOM)
-    const adminTabBtn = page
-      .locator('aside button')
-      .filter({ hasText: /platform admin cms|admin/i })
-      .first();
+    // First exercise the supplier workspace explicitly; the super admin has no own supplier,
+    // so this guards the legacy/default membership term crash fixed by SMP15.
+    const workspaceNav = page.locator('aside nav');
+    const supplierTabBtn = workspaceNav.getByRole('button', {
+      name: /^Supplier Storefront Admin(?:\s+\d+)?$/i,
+    });
+    await expect(supplierTabBtn).toBeVisible({ timeout: 10_000 });
+    await supplierTabBtn.click();
+    await expect(page.getByRole('heading', { name: 'Supplier Storefront Admin', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Launch Storefront .*12 mos/i })).toBeVisible();
+
+    // Match only the desktop Platform Admin CMS tab. The prior /admin/i locator
+    // selected Supplier Storefront Admin first (confirmed by the failed DOM snapshot).
+    const adminTabBtn = workspaceNav.getByRole('button', {
+      name: /^Platform Admin CMS(?:\s+\d+)?$/i,
+    });
     await expect(adminTabBtn).toBeVisible({ timeout: 10_000 });
     await adminTabBtn.click();
+    await expect(page.getByRole('heading', { name: 'VietSource Platform Admin CMS', exact: true })).toBeVisible();
 
-    // Confirm Pilot Control Center & optional ROAR Coffee template honesty section render
-    await expect(
-      page.getByText(/Platform Control Center|ROAR Coffee/i).first(),
-    ).toBeVisible({ timeout: 10_000 });
+    // Verify the actual moderation panel and seeded factory, not an unrelated ROAR label.
+    await expect(page.getByRole('heading', { name: /^Vietnamese Factory Verification & Tiers/ })).toBeVisible();
+    const seededSupplier = page.getByRole('row').filter({ hasText: 'E2E Robusta Mill' });
+    await expect(seededSupplier).toContainText('pending_verification');
+    await expect(seededSupplier.getByRole('button', { name: 'Verify Gold', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Platform Control Center, Business Acceptance & Market Pilot/ })).toBeVisible({ timeout: 10_000 });
 
     // Open Pilot Feedback tab and complete submitted -> reviewed lifecycle
-    await page.getByRole('button', { name: 'Pilot Feedback' }).click();
+    await page.getByRole('button', { name: 'Pilot Feedback', exact: true }).click();
     await page
       .getByPlaceholder('Describe issue or pilot acceptance feedback (min 8 chars)...')
       .fill('Verified authenticated browser feedback flow on emulator.');
