@@ -1,70 +1,51 @@
-# VietSource Global — Ultra Prompt 15 Report
+# VietSource Global — SMP15 Final Synchronization & Runtime Closure Report
 
-**Release Standard:** TIM Tech Development Standard V1.0 (`CODE FIRST · SERVICES LAST · ONE-TIME SETUP · GO LIVE`)  
+**Release Standard:** TIM Tech Development Standard V1.0 (`FINAL CODE FREEZE → ONE-TIME SETUP → GO LIVE`)  
 **Report Date:** 2026-12-28  
-**Baseline Commit:** `99eb3d1055c6b25c1a45b2cc863ebb9806c58870` (`main`)  
-**Observed CI Run:** `51940830289` (`3/4` green, `1/4` failing)  
-**Target Gate:** `V6.0 Configuration Ready` (Gate B — currently **HOLD** until 4/4 CI jobs pass on `main`)  
-**Version Constants Held:** `v4.8.0` / `v5.9.0-rc.1`  
-**Live URL:** `https://vietsource.vercel.app/`
+**GitHub `main`:** `17b922b302c614721d7250361b5ce9a02d4d0752` (PR #1 code merged at `675fd851c6a891077596d011b1c6044baa3a7c22`)  
+**CI on `main`:** `52446031006` (**4/4 PASS**) · prior `675fd851c6` run `52432318728` (**4/4 PASS**)  
+**Open PR #2:** `https://github.com/taminhnghia/VietSource/pull/2` (head `190d2bc863a25ed743954c4582070abe8fcccb3d`, CI `52350666263` **2/2 Native Node 22/24 PASS**)  
+**Target Gate:** `Gate B — HOLD` (awaiting authenticated PR #2 preview check, TIM approval to merge PR #2, and live `/api/health` & `/api/version` HTTP 200 verification)
 
 ---
 
-## 1. Root Cause Analysis — CI Run `51940830289` / Job `160590902367`
+## 1. PR #1 Merged State Preserved on `main`
+Merged in PR #1 (`dot/fix-storefront-membership-20261229`, head `c137fbc908e89ac4fb1d14d80a71d14ac9e4fa14` → merge commit `675fd851c6a891077596d011b1c6044baa3a7c22`):
+- `src/lib/membershipDuration.ts` — `MembershipDuration` (`3 | 6 | 12 | 24 | 36`), `DEFAULT_MEMBERSHIP_DURATION = 12`, `isMembershipDuration()`, `normalizeMembershipDuration()`, UTC month-end clamping `computeExpiryDateIso()`.
+- `src/components/QuickStorefrontStudio.tsx` — uses centralized membership duration normalization and safe expiry computation.
+- `playwright.auth.config.ts` — prevents Playwright HTML reporter from overwriting JSON results.
+- `tests/unit/membershipDuration.test.ts` — 3 focused regression tests covering missing/invalid legacy terms, valid terms, and end-of-month/leap-day clamping.
+- `tests/e2e-auth/authenticated-workflows.spec.ts` — verified passing inside CI `52432318728` and `52446031006`.
 
-### Critical Storefront Crash (`RangeError: Invalid time value`)
-- **CI Context**: Jobs `160590764140` (TypeScript, Unit Tests, Rules Lint & Build), `160590763916` (50 Firestore rules + 27 acceptance checks), and `160590902468` (Playwright Smoke & Viewport Matrix) all **PASSED**. Job `160590902367` (`playwright-auth-e2e`) passed Tests 1–3 and failed Test 4 with `RangeError: Invalid time value` inside `QuickStorefrontStudio.tsx`.
-- **Exact Defect**: In `QuickStorefrontStudio.tsx`, `manageDuration` was initialized with:
-  `[3, 6, 12, 24, 36].includes(selectedSupplier?.membershipDurationMonths || 12) ? selectedSupplier?.membershipDurationMonths : 12`
-  When a legacy supplier record (such as `sup_e2e_1` in Test 4) omitted `membershipDurationMonths`, `undefined || 12` evaluated to `12` (which passed `.includes`), causing the ternary to return **`undefined`**. Passing `undefined` to `computePlanTotal()` → `computeExpiryDateIso()` produced `Invalid Date`, and `.toISOString()` threw `RangeError: Invalid time value`.
-- **Missing Playwright JSON Report**: `playwright.auth.config.ts` wrote both JSON (`playwright-auth-report/results.json`) and HTML (`outputFolder: 'playwright-auth-report'`) to the same folder; the HTML reporter wiped the folder and deleted `results.json`.
-
----
-
-## 2. Code Fixes Applied
-
-1. **Centralized Membership Duration & Expiry Normalizer (`src/lib/membershipDuration.ts`)**:
-   - Strictly allows only `3`, `6`, `12`, `24`, and `36` months (`DEFAULT_MEMBERSHIP_DURATION = 12`).
-   - Added `isAllowedMembershipDuration()`, `inspectMembershipDuration()` (explicitly flags `usedFallback` & reason for legacy/missing/malformed records), `normalizeMembershipDuration()`, `isValidExpiryDateIso()` (strict `YYYY-MM-DD` calendar check), `resolveSafeExpiryDateIso()` (preserves valid existing commercial agreement dates unchanged), `computeExpiryDateIso()` (UTC month-end & leap-year clamping — never throws), and `computeMembershipPricing()`.
-2. **Storefront & Service Consistency (`src/components/QuickStorefrontStudio.tsx`, `src/services/tradeService.ts`, `src/components/SuppliersDirectoryView.tsx`)**:
-   - Replaced unsafe local `computeExpiryDateIso` and faulty `useState` ternary with centralized helpers.
-   - Synced `manageDuration`, `computePlanTotal`, and `activeDurationInfo` (explicitly labels legacy records using fallback duration).
-   - Fixed missing import of `normalizeMembershipDuration` and `resolveSafeExpiryDateIso` in `src/services/tradeService.ts`.
-   - Normalized `membershipDurationMonths` display inside `src/components/SuppliersDirectoryView.tsx` so announcement bar and profile summary never render malformed or missing durations.
-3. **Playwright Reporter Separation (`playwright.auth.config.ts`, `.github/workflows/security-tests.yml`)**:
-   - Separated JSON reporter output to `playwright-auth-json/results.json` so HTML report generation never deletes it.
-   - Updated failure summary step and `upload-artifact` paths to include `playwright-auth-json/`.
-4. **Independent Auth E2E Test Isolation (`tests/e2e-auth/authenticated-workflows.spec.ts`)**:
-   - Removed `test.describe.serial` so a failure in one scenario never skips subsequent tests.
-   - Seeded isolated org and member fixtures inside Tests 2 (`org_e2e_iso_2`) and 3 (`org_e2e_iso_3`) via the emulator admin REST API.
-   - Preserved `sup_e2e_1` **deliberately without `membershipDurationMonths`** in Test 4 to prove the legacy-record crash fix in real Chromium.
-5. **Regression Unit Tests (`tests/unit/membershipDuration.test.ts`)**:
-   - Added 7 focused test suites covering all valid durations, missing supplier/duration, `NaN`/`Infinity`/malformed strings, unsupported integers, UTC month-end & leap-year clamping (`2026-01-31 + 3m -> 2026-04-30`, `2023-11-30 + 3m -> 2024-02-29`), strict `YYYY-MM-DD` validation, preserving valid existing agreements, and end-to-end pricing/expiry consistency.
+*Documentation correction:* Commit `17b922b3` had previously carried over stale pre-PR1 draft docs referencing CI `51940830289` and `74/74` unit tests. This report, `docs/FINAL_GO_NO_GO.md`, and `docs/TEST_RESULTS.md` are now synchronized strictly to the verified `main` code and CI `52446031006`.
 
 ---
 
-## 3. Local Container Verification (2026-12-28)
-
-| Check | Result | Details |
-| :--- | :--- | :--- |
-| TypeScript (`tsc --noEmit`) | **PASS** | 0 errors |
-| Firestore Rules Lint (`eslint firestore.rules`) | **PASS** | 0 errors |
-| Unit Tests (`bun run test:unit`) | **PASS** | **74 pass, 0 fail, 904 `expect()` calls** across 10 files (`795.00ms`) |
-| Production Build + PWA (`bun run build`) | **PASS** | Built in `1.73s`, `69` precache entries (`3498.19 KiB`) |
-| Asset Verification (`bun run verify:assets`) | **PASS** | `35/35` referenced assets verified in source + `dist/` |
-| Dependency Audit (`bun audit --json`) | **PASS** | `{}` (0 advisories) |
-| Secret Scan (`grep`) | **PASS** | `ZERO_SECRETS_OK` |
-
-*Environment note: `java` and `chromium` are not installed in this container, so `test:security`, `test:acceptance`, `test:e2e`, `test:e2e:auth`, and Lighthouse were not executed locally and must run in GitHub Actions / external audit.*
+## 2. PR #2 Status & Mergeability Analysis
+- **URL:** `https://github.com/taminhnghia/VietSource/pull/2`
+- **Live GitHub API State:** `state=open`, `draft=true`, `merged=false`, **`mergeable=true`**, **`mergeable_state=clean`**, `rebaseable=true`.
+- **Root Cause of Diverged / Earlier Stale Mergeable Status:**
+  - PR #2's branch (`dot/verify-native-api-entrypoints-20261229`, commits `27dd352692` & `190d2bc863`) was originally stacked on PR #1 (`c137fbc908`), while PR #1 landed on `main` via merge commit `675fd851c6` and docs updated at `17b922b3`.
+  - GitHub compare `17b922b3...190d2bc8` reports `diverged` (`2 ahead / 2 behind`, `merge_base=c137fbc908`), **with ZERO file overlap**:
+    - `17b922b3` touched only 3 `docs/*.md` files.
+    - PR #2 touches only `.github/workflows/native-api-smoke.yml`, `api/health.ts` (`+1/-1`), `api/version.ts` (`+1/-1`), and `tests/native-api/health-version.test.mjs`.
+- **Native Runtime Confirmation:** Running `node --experimental-strip-types` (`v22.24.0`) against `main`'s current `api/health.ts` and `api/version.ts` reproduces `ERR_MODULE_NOT_FOUND` on extensionless `../src/lib/configContract`, confirming PR #2's `.ts` import fix is required.
+- **No Duplicate PR / No Force Push:** PR #2 remains untouched; to run the full `security-tests.yml` against latest `main`, Mr. Dot can merge `origin/main` into PR #2 (no force push) and mark the draft Ready for Review once TIM approves.
 
 ---
 
-## 4. Release Gate Status
+## 3. Verification Summary (2026-12-28)
+- **GitHub Actions `52446031006` (`main@17b922b3`):** **4/4 PASS** (Rules/Emulator, TypeScript/Unit/Lint/Build, Auth Browser E2E, Playwright Smoke/Viewport).
+- **GitHub Actions `52350666263` (PR #2 `@190d2bc8`):** **2/2 PASS** (Native Node 22 & 24 HTTP smoke) + Vercel Preview Comments PASS.
+- **Local Container (`main@17b922b3`):** `tsc --noEmit` PASS · `eslint firestore.rules` PASS · `bun run test:unit` **70/70 (797 assertions, 10 files)** · `vite build` PASS (`1.82s`, 69 precache entries / `3497.34 KiB`) · `verify:assets` **35/35** · `bun audit --json` `{}` · `ZERO_SECRETS_OK`.
+- **Live HTTP Probes:**
+  - PR #2 Vercel Preview (`vietsource-git-dot-verify-native-7d3070-tims-projects-e911dbce.vercel.app`): **HTTP 302** (`Protected by Vercel Authentication` — requires authenticated Vercel session to verify GET JSON 200 & HEAD empty body).
+  - Production `vietsource.vercel.app` & `vietsource.asia`: **HTTP 500 `FUNCTION_INVOCATION_FAILED`** (GET & HEAD) until PR #2 is merged & deployed.
 
-| Gate | Status | Notes |
-| :--- | :--- | :--- |
-| **GATE A: Code Complete** | **PASS (Local)** | Crash fixed, centralized normalizer + regression tests passing (`74/74`), build & rules lint clean. |
-| **GATE B: Configuration Ready** | **HOLD** | Push to `main` and confirm **4/4** GitHub Actions jobs pass (especially `6/6` tests in `playwright-auth-e2e` with JSON report uploaded). |
-| **GATE C: Services Configured** | **PENDING (TIM)** | One-time external service setup via `docs/PRODUCTION_SETUP_GUIDE.md`. |
-| **GATE D: Pilot Ready** | **HOLD** | Pending Gates B–C, mobile Lighthouse audit, real-device QA, backup restore drill, and legal pack. |
-| **GATE E: Commercial Live** | **NO-GO (Locked Disabled)** | Real payments, escrow custody, factoring, credit underwriting, paid AI (`AI_ENABLED=false`), and live ecosystem syncs (`*_LIVE_ENABLED=false`) remain disabled server-side. |
+---
+
+## 4. Setup Wizard (10 Steps) & 23-Service One-Time Setup Readiness
+Reusing existing/free infrastructure (`src/components/ProductionSetupWizard.tsx`, `src/lib/serviceAdapters.ts`):
+- **Ready / Free-Tier Reuse (6 services):** `cdn` (Vercel Edge), `vercel_deployment` (existing project), `maps` (Leaflet free tiles, bounded 60/day cache), `search` (built-in VI/EN), `notifications` (in-app ready; optional `FCM_VAPID_PUBLIC_KEY`), `webhooks` (adapter ready; `WEBHOOK_SIGNING_SECRET` only when enabling integrations).
+- **One-Time Setup Required (8 services):** `auth` + `database` (existing DB `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692`, deploy `firestore.rules`, Authorized Domains, `VITE_FIREBASE_*`), `domain_dns` (`APP_URL`, `PRIMARY_DOMAIN`, `APP_RUNTIME_MODE=production` on Prod only), `file_storage` (`STORAGE_BUCKET`), `backup` (`BACKUP_GCS_BUCKET` + export schedule), `transactional_email` (free tier e.g. Resend + SPF/DKIM/DMARC), `error_monitoring` (`SENTRY_DSN` free tier), `analytics` (optional `VITE_ANALYTICS_ID`).
+- **Locked Disabled Server-Side (9 services — remain `false`):** `ai` (`AI_ENABLED`), `payments` (`REAL_PAYMENTS_ENABLED`, `REAL_ESCROW_ENABLED`, `REAL_FACTORING_ENABLED`, `REAL_CREDIT_ENABLED`), and 7 TIM ecosystem adapters (`NEXO_ERP_LIVE_ENABLED`, `NEXO_ONE_LIVE_ENABLED`, `VINAOFFICE_LIVE_ENABLED`, `SOCIVI_LIVE_ENABLED`, `BIZBOX_LIVE_ENABLED`, `ROAR_COFFEE_LIVE_ENABLED`, `TIM_TECH_HUB_LIVE_ENABLED`).
