@@ -45,6 +45,8 @@ import {
 import { SafeImage } from './SafeImage';
 import { ExportReadinessCard } from './ExportReadinessCard';
 import { useAuth } from '../context/AuthContext';
+import { computeExpiryDateIso, isMembershipDuration, normalizeMembershipDuration } from '../lib/membershipDuration';
+import type { MembershipDuration } from '../lib/membershipDuration';
 
 interface QuickStorefrontStudioProps {
   mySuppliers: SupplierStorefront[];
@@ -90,7 +92,7 @@ const DISPLAYED_THEMES: StorefrontThemePreset[] = [
 ];
 
 export const DURATION_OPTIONS: {
-  months: 3 | 6 | 12 | 24 | 36;
+  months: MembershipDuration;
   labelVi: string;
   labelEn: string;
   discountPct: number;
@@ -272,12 +274,6 @@ const VALID_CATEGORIES: ProductCategory[] = [
   'packaging_logistics',
 ];
 
-function computeExpiryDateIso(months: number): string {
-  const d = new Date();
-  d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
-}
-
 function parseBulkText(raw: string, fallbackCategory: ProductCategory): ParsedProductRow[] {
   const lines = raw
     .split(/\r?\n/)
@@ -435,7 +431,7 @@ export function QuickStorefrontStudio({
   const [quickZone, setQuickZone] = useState(QUICK_BLUEPRINTS[0].zone);
   const [quickLayout, setQuickLayout] = useState<StorefrontLayoutStyle>(QUICK_BLUEPRINTS[0].layout);
   const [quickPlan, setQuickPlan] = useState<StorefrontMembershipPlan>('verified_pro');
-  const [quickDuration, setQuickDuration] = useState<3 | 6 | 12 | 24 | 36>(12);
+  const [quickDuration, setQuickDuration] = useState<MembershipDuration>(12);
   const [quickRetail, setQuickRetail] = useState(true);
   const [quickSeedSamples, setQuickSeedSamples] = useState(true);
 
@@ -443,10 +439,8 @@ export function QuickStorefrontStudio({
   const [managePlan, setManagePlan] = useState<StorefrontMembershipPlan>(
     selectedSupplier?.membershipPlan || 'verified_pro',
   );
-  const [manageDuration, setManageDuration] = useState<3 | 6 | 12 | 24 | 36>(
-    ([3, 6, 12, 24, 36].includes(selectedSupplier?.membershipDurationMonths || 12)
-      ? (selectedSupplier?.membershipDurationMonths as 3 | 6 | 12 | 24 | 36)
-      : 12),
+  const [manageDuration, setManageDuration] = useState<MembershipDuration>(() =>
+    normalizeMembershipDuration(selectedSupplier?.membershipDurationMonths),
   );
 
   // Mode 3: Visual Storefront Customizer + Live Preview
@@ -499,8 +493,7 @@ export function QuickStorefrontStudio({
     setHeroCtaText(selectedSupplier.heroCtaText || (isVi ? 'Nhận báo giá FOB trong 2 giờ' : 'Get FOB Quote in 2 Hours'));
     setCoverImage(selectedSupplier.coverImage);
     setManagePlan(selectedSupplier.membershipPlan || 'verified_pro');
-    const dur = selectedSupplier.membershipDurationMonths || 12;
-    setManageDuration(([3, 6, 12, 24, 36].includes(dur) ? dur : 12) as 3 | 6 | 12 | 24 | 36);
+    setManageDuration(normalizeMembershipDuration(selectedSupplier.membershipDurationMonths));
     setShowcaseIds(selectedSupplier.showcaseProductIds || []);
     setShowcaseStyle(selectedSupplier.showcaseStyle || 'featured_grid');
     setVisibleSections(
@@ -520,7 +513,8 @@ export function QuickStorefrontStudio({
     [bulkText, selectedSupplier?.mainCategory],
   );
 
-  const computePlanTotal = (planId: StorefrontMembershipPlan, months: 3 | 6 | 12 | 24 | 36) => {
+  const computePlanTotal = (planId: StorefrontMembershipPlan, value: unknown) => {
+    const months = normalizeMembershipDuration(value);
     const plan = MEMBERSHIP_PLANS.find((p) => p.id === planId) || MEMBERSHIP_PLANS[1];
     const dur = DURATION_OPTIONS.find((d) => d.months === months) || DURATION_OPTIONS[2];
     const gross = plan.monthlyUsd * months;
@@ -1151,16 +1145,26 @@ export function QuickStorefrontStudio({
                 <div>
                   <span className="text-slate-500 block">{isVi ? 'Thời hạn đã đăng ký' : 'Active Term'}</span>
                   <div className="mt-1 text-base font-bold font-mono-num text-[#1D4ED8]">
-                    {selectedSupplier.membershipDurationMonths || 12} {isVi ? 'tháng' : 'months'}
+                    {isMembershipDuration(selectedSupplier.membershipDurationMonths)
+                      ? `${selectedSupplier.membershipDurationMonths} ${isVi ? 'tháng' : 'months'}`
+                      : (isVi ? 'Chưa xác định' : 'Not recorded')}
                   </div>
                 </div>
                 <div>
                   <span className="text-slate-500 block">{isVi ? 'Ngày hết hạn hiệu lực' : 'Valid Through'}</span>
                   <div className="mt-1 text-base font-bold font-mono-num text-emerald-700">
-                    {selectedSupplier.membershipExpiresAt || computeExpiryDateIso(12)}
+                    {selectedSupplier.membershipExpiresAt || (isVi ? 'Chưa xác định' : 'Not recorded')}
                   </div>
                 </div>
               </div>
+
+              {!isMembershipDuration(selectedSupplier.membershipDurationMonths) && (
+                <p className="text-xs text-slate-600" role="status">
+                  {isVi
+                    ? 'Thời hạn hiện tại chưa hợp lệ. 12 tháng chỉ là mặc định xem trước; không thay đổi hồ sơ cho đến khi lưu.'
+                    : 'The current term is missing or invalid. 12 months is only a preview default; the record is unchanged until saved.'}
+                </p>
+              )}
 
               {/* Duration Selector */}
               <div className="space-y-2">
@@ -1524,8 +1528,8 @@ export function QuickStorefrontStudio({
                       </span>
                       <span className="font-mono-num opacity-85">
                         {isVi
-                          ? `${selectedSupplier.membershipDurationMonths || 12}T · ${STOREFRONT_TEMPLATES.find((t) => t.id === layoutStyle)?.nameVi}`
-                          : `${selectedSupplier.membershipDurationMonths || 12}M · ${layoutStyle}`}
+                          ? `${isMembershipDuration(selectedSupplier.membershipDurationMonths) ? `${selectedSupplier.membershipDurationMonths}T · ` : ''}${STOREFRONT_TEMPLATES.find((t) => t.id === layoutStyle)?.nameVi}`
+                          : `${isMembershipDuration(selectedSupplier.membershipDurationMonths) ? `${selectedSupplier.membershipDurationMonths}M · ` : ''}${layoutStyle}`}
                       </span>
                     </div>
 
