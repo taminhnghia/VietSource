@@ -44,6 +44,7 @@ import { TradeUtilitiesDrawer } from './components/TradeUtilitiesDrawer';
 import type { WikiActionTarget } from './components/WikiGuideView';
 import { APP_RELEASE_CANDIDATE, APP_RELEASE_DATE, APP_VERSION } from './lib/appVersion';
 import { APP_ENV_INFO, getEnvironmentBadgeLabel } from './lib/env';
+import { isProductionFirebase } from './lib/firebase';
 import { parseInitialRoute, syncRouteToUrl } from './lib/urlRouter';
 import { useSourcingBoard } from './hooks/useSourcingBoard';
 import { syncDynamicSeo } from './lib/seoManager';
@@ -98,10 +99,10 @@ export default function App() {
   };
 
   // Public Catalog State
-  const [suppliers, setSuppliers] = useState<SupplierStorefront[]>(DEMO_SUPPLIERS);
-  const [products, setProducts] = useState<ProductListing[]>(DEMO_PRODUCTS);
-  const [rfqs, setRfqs] = useState<RfqRequest[]>(DEMO_RFQS);
-  const [groupBuys, setGroupBuys] = useState<GroupBuyPool[]>(DEMO_GROUP_BUYS);
+  const [suppliers, setSuppliers] = useState<SupplierStorefront[]>(isProductionFirebase ? [] : DEMO_SUPPLIERS);
+  const [products, setProducts] = useState<ProductListing[]>(isProductionFirebase ? [] : DEMO_PRODUCTS);
+  const [rfqs, setRfqs] = useState<RfqRequest[]>(isProductionFirebase ? [] : DEMO_RFQS);
+  const [groupBuys, setGroupBuys] = useState<GroupBuyPool[]>(isProductionFirebase ? [] : DEMO_GROUP_BUYS);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');

@@ -217,7 +217,7 @@ export const SERVICE_ADAPTER_REGISTRY: Record<ServiceAdapterId, ServiceAdapterCo
     id: 'auth',
     displayName: 'Firebase Authentication (Google OAuth)',
     category: 'core',
-    requiredInProduction: ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID'],
+    requiredInProduction: ['VITE_FIREBASE_CONFIG_MODE', 'VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID', 'VITE_FIREBASE_MESSAGING_SENDER_ID'],
     optionalEnvVars: ['VITE_USE_FIREBASE_EMULATORS'],
     supportsIdempotency: false,
     retryPolicy: { maxRetries: 2, backoffMs: 500 },

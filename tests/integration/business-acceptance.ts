@@ -55,7 +55,7 @@ async function runBusinessAcceptanceSuite() {
     const buyerDb = testEnv.authenticatedContext('buyerOrg1', { email: 'buyer1@pilot.test', email_verified: true }).firestore();
     const staffDb = testEnv.authenticatedContext('staffOrg1', { email: 'staff1@pilot.test', email_verified: true }).firestore();
     const supplierDb = testEnv.authenticatedContext('supOrg1', { email: 'sup1@pilot.test', email_verified: true }).firestore();
-    const adminDb = testEnv.authenticatedContext('adminOps', { email: 'roarcoffee.vn@gmail.com', email_verified: true }).firestore();
+    const adminDb = testEnv.authenticatedContext('adminOps', { email: 'taminhnghia.com@gmail.com', email_verified: true }).firestore();
 
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();

@@ -51,6 +51,7 @@ import {
 } from '../types';
 import { CATEGORY_LABELS, Dictionary, formatMoney } from '../i18n/translations';
 import { useAuth } from '../context/AuthContext';
+import { isProductionFirebase } from '../lib/firebase';
 import {
   APP_EDITION_EN,
   APP_EDITION_VI,
@@ -2459,7 +2460,7 @@ export function WorkspaceConsole({
                     : `${APP_EDITION_EN} · Released ${APP_RELEASE_DATE}`}
                 </div>
               </div>
-              <button
+              {!isProductionFirebase && <button
                 type="button"
                 disabled={busy}
                 onClick={() =>
@@ -2473,8 +2474,8 @@ export function WorkspaceConsole({
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50 whitespace-nowrap self-start sm:self-auto"
               >
                 <Database className="w-4 h-4" />
-                {isVi ? 'Đồng bộ dữ liệu mẫu lên hệ thống' : 'Sync Catalog to Live Firestore'}
-              </button>
+                {isVi ? 'Đồng bộ dữ liệu mẫu (Demo)' : 'Sync Demo Catalog'}
+              </button>}
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200">

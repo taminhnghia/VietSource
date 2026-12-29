@@ -8,7 +8,7 @@
 ## 2. Launch Sequence
 1. Confirm GitHub Actions shows green status across all 4 jobs (Build/Unit/Assets, Firestore Emulator 50+20, Desktop/Mobile Responsive Matrix, Authenticated Browser E2E).
 2. Confirm live Vercel deployment matches the approved `main` commit SHA via `/api/health`, `/api/version`, and GitHub Commit Status.
-3. Super Admin (`roarcoffee.vn@gmail.com`, verified email) signs in to **Workspace → Admin → Market Pilot Center**, refreshes Firestore aggregate metrics, and confirms `Safety & Flags` shows all commercial features locked disabled.
+3. Super Admin (`taminhnghia.com@gmail.com`, verified email) signs in to **Workspace → Admin → Market Pilot Center**, refreshes Firestore aggregate metrics, and confirms `Safety & Flags` shows all commercial features locked disabled.
 4. Invite Cohort Batch 1 (recommended start: 1–3 buyers, 2–5 suppliers/manufacturers including optional ROAR Coffee once authorized data is received, 1 service provider, 1 sourcing partner).
 5. Record each approved participant explicitly in `/pilot_cohorts/{cohortEntryId}` with truthful `dataProvenance` (`real_pending` until documents verified; `real_verified` only after KYB/doc verification).
 6. Run weekly pilot feedback triage in **Market Pilot Center → Pilot Feedback** (`submitted → reviewed → assigned → in_progress → resolved → closed`).

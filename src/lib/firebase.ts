@@ -9,6 +9,7 @@ import {
   initializeFirestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { resolveFirebaseClientConfig } from './firebaseClientConfig';
 
 const isLocalhost =
   typeof window !== 'undefined' &&
@@ -16,19 +17,12 @@ const isLocalhost =
 const useEmulators =
   import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true' && isLocalhost;
 
-const app = initializeApp(
-  useEmulators
-    ? {
-        apiKey: 'demo-vietsource-emulator-key',
-        authDomain: 'demo-vietsource-test.firebaseapp.com',
-        projectId: 'demo-vietsource-test',
-        appId: '1:000000000000:web:demo',
-      }
-    : firebaseConfig,
-);
+const selectedFirebase = resolveFirebaseClientConfig(import.meta.env, firebaseConfig, useEmulators);
+export const isProductionFirebase = selectedFirebase.source === 'production';
+const app = initializeApp(selectedFirebase.options);
 
 function createFirestoreInstance(): Firestore {
-  const dbId = useEmulators ? undefined : firebaseConfig.firestoreDatabaseId;
+  const dbId = selectedFirebase.databaseId;
   try {
     // Force HTTP long-polling to avoid 10-second WebChannel streaming timeouts
     // behind corporate proxies, iframes, and ISP firewalls while targeting the
@@ -55,7 +49,7 @@ if (useEmulators) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'roarcoffee.vn@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'taminhnghia.com@gmail.com';
 
 async function testConnection() {
   if (useEmulators) return;

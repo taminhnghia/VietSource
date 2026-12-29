@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isAdminGrant, setIsAdminGrant] = useState(false);
+  const [adminGrantUid, setAdminGrantUid] = useState<string | null>(null);
 
   const loadOrCreateProfile = async (firebaseUser: User, attempt = 0): Promise<void> => {
     const userPath = `users/${firebaseUser.uid}`;
@@ -75,13 +75,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (isBootstrapped) {
-        setIsAdminGrant(true);
+        setAdminGrantUid(firebaseUser.uid);
       } else {
         try {
           const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
-          setIsAdminGrant(adminSnap.exists());
+          setAdminGrantUid(adminSnap.exists() ? firebaseUser.uid : null);
         } catch {
-          setIsAdminGrant(false);
+          setAdminGrantUid(null);
         }
       }
     } catch (error) {
@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         // Gracefully hydrate session profile so UI works smoothly until connection recovers
         setProfile((prev) => prev || fallbackProfile);
-        if (isBootstrapped) setIsAdminGrant(true);
+        if (isBootstrapped) setAdminGrantUid(firebaseUser.uid);
         return;
       }
 
@@ -118,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setProfile(null);
-        setIsAdminGrant(false);
+        setAdminGrantUid(null);
       }
       setAuthReady(true);
     });
@@ -134,7 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearUserLocalState();
     await clearPrivateRuntimeCaches();
     setProfile(null);
-    setIsAdminGrant(false);
+    setAdminGrantUid(null);
   };
 
   const refreshProfile = async () => {
@@ -175,10 +175,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const isAdmin =
-    Boolean(user?.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL) ||
-    isAdminGrant ||
-    profile?.role === 'admin';
+  // Profile roles alone do not grant platform administration; mirror Firestore's
+  // verified bootstrap identity or an explicit /admins/{uid} grant.
+  const isAdmin = Boolean(
+    user?.emailVerified &&
+      (user.email === BOOTSTRAPPED_ADMIN_EMAIL || adminGrantUid === user.uid),
+  );
 
   return (
     <AuthContext.Provider
