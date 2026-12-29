@@ -13,6 +13,16 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import {
+  sbGetDoc,
+  sbQueryDocs,
+  sbRpc,
+  sbSubscribeDoc,
+  sbSubscribeQuery,
+  sbUpdateDoc,
+  sbUpsertDoc,
+} from '../lib/supabaseDb';
 import type { EscrowOrder, Incoterm } from '../types';
 
 export type TradeRoomStage =
@@ -95,9 +105,11 @@ export interface TradeRoomAuditEvent {
   createdAt?: unknown;
 }
 
+export type TradeRoomCursor = QueryDocumentSnapshot | string;
+
 export interface TradeRoomMessagePage {
   messages: TradeRoomMessage[];
-  oldestCursor: QueryDocumentSnapshot | null;
+  oldestCursor: TradeRoomCursor | null;
   hasMore: boolean;
 }
 
@@ -242,6 +254,24 @@ export async function ensureTradeRoom(
   actorUid: string,
 ): Promise<{ roomId: string; created: boolean }> {
   const roomId = deriveRoomIdForOrder(order.id);
+  if (isUsingSupabase()) {
+    const res = await sbRpc<{ roomId?: string; created?: boolean }>('ensure_trade_room', {
+      p_room_id: roomId,
+      p_order_id: safeId(order.id),
+      p_order_code: order.orderCode.slice(0, 40),
+      p_buyer_uid: safeId(order.buyerUid),
+      p_buyer_name: order.buyerName.slice(0, 120),
+      p_supplier_id: safeId(order.supplierId),
+      p_supplier_owner_uid: safeId(order.supplierOwnerUid),
+      p_supplier_name: order.supplierName.slice(0, 160),
+      p_stage: deriveStageFromOrder(order),
+      p_dispute_status: order.status === 'disputed' ? 'opened_sandbox' : 'none',
+    });
+    return {
+      roomId: res?.roomId || roomId,
+      created: Boolean(res?.created),
+    };
+  }
   const roomRef = doc(db, 'trade_rooms', roomId);
   const auditRef = doc(db, 'trade_rooms', roomId, 'audit_events', `ev_init_${safeId(order.id)}`);
 
@@ -300,10 +330,39 @@ export async function updateTradeRoomMeta(
   options?: { eventType?: string; idempotencyKey?: string; expectedRevisionNumber?: number },
 ): Promise<{ revisionNumber: number }> {
   const safeRoomId = safeId(roomId);
-  const roomRef = doc(db, 'trade_rooms', safeRoomId);
   const evId = options?.idempotencyKey
     ? safeId(options.idempotencyKey)
     : makeIdempotencyKey('ev_meta');
+
+  if (isUsingSupabase()) {
+    const roomData = await sbGetDoc<TradeRoomRecord>(['trade_rooms', safeRoomId]);
+    if (!roomData) {
+      throw new TradeRoomConflictError('ROOM_NOT_FOUND', 'Trade room does not exist.');
+    }
+    const currentRev = Number(roomData.revisionNumber ?? 0);
+    if (
+      options?.expectedRevisionNumber !== undefined &&
+      options.expectedRevisionNumber !== currentRev
+    ) {
+      throw new TradeRoomConflictError(
+        'CONCURRENCY_CONFLICT',
+        `Trade room changed concurrently (expected rev ${options.expectedRevisionNumber}, current rev ${currentRev}). Please refresh and retry.`,
+      );
+    }
+    const nextRev = currentRev + 1;
+    await sbUpdateDoc(['trade_rooms', safeRoomId], {
+      ...patch,
+      revisionNumber: nextRev,
+    });
+    await sbUpsertDoc(['trade_rooms', safeRoomId, 'audit_events', evId], {
+      actorUid: safeId(actorUid),
+      eventType: (options?.eventType || 'stage_or_meta_updated').slice(0, 60),
+      summary: auditSummary.trim().slice(0, 380),
+    });
+    return { revisionNumber: nextRev };
+  }
+
+  const roomRef = doc(db, 'trade_rooms', safeRoomId);
   const auditRef = doc(db, 'trade_rooms', safeRoomId, 'audit_events', evId);
 
   return await runTransaction(db, async (tx) => {
@@ -351,6 +410,15 @@ export async function postTradeRoomMessage(
   const clean = text.trim().slice(0, 1500);
   if (!clean) throw new Error('Message text cannot be empty.');
   const msgId = idempotencyKey ? safeId(idempotencyKey) : makeIdempotencyKey('msg');
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['trade_rooms', safeId(roomId), 'messages', msgId], {
+      senderUid: safeId(senderUid),
+      senderRole,
+      text: clean,
+      idempotencyKey: msgId,
+    });
+    return msgId;
+  }
   await setDoc(doc(db, 'trade_rooms', safeId(roomId), 'messages', msgId), {
     senderUid: safeId(senderUid),
     senderRole,
@@ -396,6 +464,56 @@ export async function addTradeRoomQuoteRevision(
     leadDays,
     note,
   });
+
+  if (isUsingSupabase()) {
+    const [roomData, existingQuote] = await Promise.all([
+      sbGetDoc<TradeRoomRecord>(['trade_rooms', safeRoomId]),
+      sbGetDoc<TradeRoomQuoteRevision>(['trade_rooms', safeRoomId, 'quotes', quoteId]),
+    ]);
+    if (!roomData) {
+      throw new TradeRoomConflictError('ROOM_NOT_FOUND', 'Trade room does not exist.');
+    }
+    const currentRev = Number(roomData.revisionNumber ?? 0);
+    if (existingQuote) {
+      const decision = evaluateIdempotentWrite(existingQuote.payloadFingerprint, payloadFingerprint);
+      if (decision === 'replay') {
+        return { quoteId, idempotentReplay: true, revisionNumber: currentRev };
+      }
+      throw new TradeRoomConflictError(
+        'IDEMPOTENCY_PAYLOAD_CONFLICT',
+        'Idempotency key was already used with a different quote payload.',
+      );
+    }
+    if (
+      input.expectedRevisionNumber !== undefined &&
+      input.expectedRevisionNumber !== currentRev
+    ) {
+      throw new TradeRoomConflictError(
+        'CONCURRENCY_CONFLICT',
+        `Quote revision conflict (expected rev ${input.expectedRevisionNumber}, current rev ${currentRev}). Please refresh and resubmit.`,
+      );
+    }
+    const nextRev = currentRev + 1;
+    await sbUpsertDoc(['trade_rooms', safeRoomId, 'quotes', quoteId], {
+      createdByUid: safeId(createdByUid),
+      version,
+      unitPriceUsd: price,
+      incoterm: input.incoterm,
+      leadDays,
+      note,
+      payloadFingerprint,
+    });
+    await sbUpdateDoc(['trade_rooms', safeRoomId], {
+      activeQuoteVersion: version,
+      revisionNumber: nextRev,
+    });
+    await sbUpsertDoc(['trade_rooms', safeRoomId, 'audit_events', auditId], {
+      actorUid: safeId(createdByUid),
+      eventType: 'quote_revised',
+      summary: `Added quote ${version}: $${price.toFixed(2)} ${input.incoterm} (${leadDays}d) [rev ${nextRev}]`.slice(0, 380),
+    });
+    return { quoteId, idempotentReplay: false, revisionNumber: nextRev };
+  }
 
   const roomRef = doc(db, 'trade_rooms', safeRoomId);
   const quoteRef = doc(db, 'trade_rooms', safeRoomId, 'quotes', quoteId);
@@ -468,6 +586,14 @@ export async function appendTradeRoomAudit(
   idempotencyKey?: string,
 ) {
   const evId = idempotencyKey ? safeId(idempotencyKey) : makeIdempotencyKey('ev');
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['trade_rooms', safeId(roomId), 'audit_events', evId], {
+      actorUid: safeId(actorUid),
+      eventType: eventType.slice(0, 60),
+      summary: summary.trim().slice(0, 400),
+    });
+    return;
+  }
   await setDoc(doc(db, 'trade_rooms', safeId(roomId), 'audit_events', evId), {
     actorUid: safeId(actorUid),
     eventType: eventType.slice(0, 60),
@@ -481,6 +607,13 @@ export function subscribeTradeRoom(
   onRoom: (room: TradeRoomRecord | null) => void,
   onError: (err: Error) => void,
 ) {
+  if (isUsingSupabase()) {
+    return sbSubscribeDoc<TradeRoomRecord>(
+      ['trade_rooms', safeId(roomId)],
+      onRoom,
+      (err) => onError(err instanceof Error ? err : new Error(String(err))),
+    );
+  }
   return onSnapshot(
     doc(db, 'trade_rooms', safeId(roomId)),
     (snap) => onRoom(snap.exists() ? (snap.data() as TradeRoomRecord) : null),
@@ -490,13 +623,28 @@ export function subscribeTradeRoom(
 
 /**
  * Queries the LATEST 50 messages descending, then reverses them for natural chronological
- * chat rendering while returning the oldest snapshot cursor for pagination.
+ * chat rendering while returning the oldest cursor for pagination.
  */
 export function subscribeTradeRoomMessages(
   roomId: string,
   onPage: (page: TradeRoomMessagePage) => void,
   onError?: (err: Error) => void,
 ) {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<TradeRoomMessage>(
+      ['trade_rooms', safeId(roomId), 'messages'],
+      { orderBy: [{ field: 'createdAt', direction: 'desc' }], limit: TRADE_ROOM_PAGE_SIZE },
+      (rows) => {
+        const oldest = rows.length > 0 ? String(rows[rows.length - 1].createdAt || '') : null;
+        onPage({
+          messages: [...rows].reverse(),
+          oldestCursor: oldest || null,
+          hasMore: rows.length === TRADE_ROOM_PAGE_SIZE,
+        });
+      },
+      (err) => onError?.(err instanceof Error ? err : new Error(String(err))),
+    );
+  }
   const q = query(
     collection(db, 'trade_rooms', safeId(roomId), 'messages'),
     orderBy('createdAt', 'desc'),
@@ -524,8 +672,22 @@ export function subscribeTradeRoomMessages(
  */
 export async function loadOlderTradeRoomMessages(
   roomId: string,
-  oldestCursor: QueryDocumentSnapshot,
+  oldestCursor: TradeRoomCursor,
 ): Promise<TradeRoomMessagePage> {
+  if (isUsingSupabase()) {
+    const cursorIso = typeof oldestCursor === 'string' ? oldestCursor : undefined;
+    const rows = await sbQueryDocs<TradeRoomMessage>(['trade_rooms', safeId(roomId), 'messages'], {
+      orderBy: [{ field: 'createdAt', direction: 'desc' }],
+      cursorIso,
+      limit: TRADE_ROOM_PAGE_SIZE,
+    });
+    const nextCursor = rows.length > 0 ? String(rows[rows.length - 1].createdAt || '') : null;
+    return {
+      messages: [...rows].reverse(),
+      oldestCursor: nextCursor || null,
+      hasMore: rows.length === TRADE_ROOM_PAGE_SIZE,
+    };
+  }
   const q = query(
     collection(db, 'trade_rooms', safeId(roomId), 'messages'),
     orderBy('createdAt', 'desc'),
@@ -548,6 +710,14 @@ export function subscribeTradeRoomQuotes(
   onQuotes: (quotes: TradeRoomQuoteRevision[]) => void,
   onError?: (err: Error) => void,
 ) {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<TradeRoomQuoteRevision>(
+      ['trade_rooms', safeId(roomId), 'quotes'],
+      { orderBy: [{ field: 'createdAt', direction: 'desc' }], limit: 20 },
+      onQuotes,
+      (err) => onError?.(err instanceof Error ? err : new Error(String(err))),
+    );
+  }
   const q = query(
     collection(db, 'trade_rooms', safeId(roomId), 'quotes'),
     orderBy('createdAt', 'desc'),
@@ -566,6 +736,14 @@ export function subscribeTradeRoomAudits(
   onAudits: (events: TradeRoomAuditEvent[]) => void,
   onError?: (err: Error) => void,
 ) {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<TradeRoomAuditEvent>(
+      ['trade_rooms', safeId(roomId), 'audit_events'],
+      { orderBy: [{ field: 'createdAt', direction: 'desc' }], limit: 30 },
+      onAudits,
+      (err) => onError?.(err instanceof Error ? err : new Error(String(err))),
+    );
+  }
   const q = query(
     collection(db, 'trade_rooms', safeId(roomId), 'audit_events'),
     orderBy('createdAt', 'desc'),

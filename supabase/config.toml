@@ -1,0 +1,48 @@
+# VietSource Global — Supabase Configuration (Free Tier · Singapore ap-southeast-1)
+# TIM Ecosystem Standard: GitHub + Vercel + Supabase (Firebase preserved as rollback)
+project_id = "vietsource-global"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+extra_search_path = ["public", "extensions"]
+max_rows = 200
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "https://vietsource.vercel.app"
+additional_redirect_urls = [
+  "https://vietsource.asia",
+  "https://vietsource.asia/**",
+  "https://vietsource.vercel.app/**",
+  "http://localhost:3000/**"
+]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+
+# Configure Google OAuth Client ID & Secret strictly inside Supabase Dashboard
+# (Authentication -> Providers -> Google). Never commit secrets here.
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_GOOGLE_SECRET)"
+skip_nonce_check = false
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"

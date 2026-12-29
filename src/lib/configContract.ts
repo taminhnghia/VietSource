@@ -22,6 +22,7 @@ export const ENV_ALIASES: Readonly<Record<string, readonly string[]>> = {
   AI_ALLOW_ANONYMOUS: ['AI_ALLOW_ANON'],
   AI_REQUIRE_VERIFIED_EMAIL: ['AI_REQUIRE_EMAIL_VERIFIED'],
   REAL_PAYMENTS_ENABLED: [],
+  PAYOS_ENABLED: [],
   REAL_ESCROW_ENABLED: [],
   REAL_FACTORING_ENABLED: [],
   REAL_CREDIT_ENABLED: [],
@@ -37,6 +38,7 @@ export const ENV_ALIASES: Readonly<Record<string, readonly string[]>> = {
 export const SERVER_COMMERCIAL_LOCK_FLAGS = [
   'AI_ENABLED',
   'REAL_PAYMENTS_ENABLED',
+  'PAYOS_ENABLED',
   'REAL_ESCROW_ENABLED',
   'REAL_FACTORING_ENABLED',
   'REAL_CREDIT_ENABLED',
@@ -252,6 +254,15 @@ export function buildCanonicalHealthPayload(
     paymentsMode: isServerCommercialLockEnabled(env, 'REAL_PAYMENTS_ENABLED')
       ? 'enabled_gated'
       : 'sandbox_disabled',
+    payosEnabled: isServerCommercialLockEnabled(env, 'PAYOS_ENABLED'),
+    dataProvider:
+      (env.DATA_PROVIDER || env.VITE_DATA_PROVIDER || '').trim().toLowerCase() === 'firebase'
+        ? 'firebase'
+        : isConfiguredValue(env.SUPABASE_URL || env.VITE_SUPABASE_URL)
+          ? 'supabase'
+          : 'firebase',
+    supabaseConfigured: isConfiguredValue(env.SUPABASE_URL || env.VITE_SUPABASE_URL),
+    supabaseRegion: (env.SUPABASE_REGION || env.VITE_SUPABASE_REGION || 'ap-southeast-1').trim(),
     commercialLocks: {
       ai: aiEnabledFlag,
       realPayments: isServerCommercialLockEnabled(env, 'REAL_PAYMENTS_ENABLED'),

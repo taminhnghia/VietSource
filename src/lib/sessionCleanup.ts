@@ -10,6 +10,7 @@ const USER_SCOPED_KEY_PREFIXES = [
   'vietsource_saved_searches',
   'vietsource_setup_wizard_',
   'vietsource_recent_org_',
+  'sb-',
 ];
 
 export function clearUserLocalState(

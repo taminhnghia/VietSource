@@ -22,6 +22,8 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import { sbCountRows, sbQueryDocs, sbUpdateDoc, sbUpsertDoc } from '../lib/supabaseDb';
 import {
   canTransitionFeedbackStatus,
   countDistinctApprovedPartners,
@@ -61,19 +63,20 @@ export async function fetchPersistedPilotCollectionCounts(options: {
     note: 'Firestore service_listings unavailable',
   };
   try {
-    const snap = await getDocs(query(collection(db, 'service_listings'), limit(DISTINCT_SCAN_CAP)));
-    const rows = snap.docs.map((d) => {
-      const data = d.data() as Record<string, unknown>;
-      return {
-        ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
-        providerName: typeof data.providerName === 'string' ? data.providerName : '',
-      };
-    });
-    const distinctOrgs = countDistinctServiceProviderOrgs(rows);
+    const rows = isUsingSupabase()
+      ? await sbQueryDocs<Record<string, unknown>>(['service_listings'], { limit: DISTINCT_SCAN_CAP })
+      : (await getDocs(query(collection(db, 'service_listings'), limit(DISTINCT_SCAN_CAP)))).docs.map(
+          (d) => d.data() as Record<string, unknown>,
+        );
+    const normalized = rows.map((data) => ({
+      ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+      providerName: typeof data.providerName === 'string' ? data.providerName : '',
+    }));
+    const distinctOrgs = countDistinctServiceProviderOrgs(normalized);
     const cappedNote =
-      snap.size >= DISTINCT_SCAN_CAP
+      rows.length >= DISTINCT_SCAN_CAP
         ? `distinct orgs (first ${DISTINCT_SCAN_CAP} listings)`
-        : `distinct orgs across ${snap.size} listing(s)`;
+        : `distinct orgs across ${rows.length} listing(s)`;
     serviceProviders = {
       count: distinctOrgs,
       source: 'firestore_live',
@@ -95,27 +98,31 @@ export async function fetchPersistedPilotCollectionCounts(options: {
   };
   if (options.isAdmin) {
     try {
-      const snap = await getDocs(
-        query(
-          collection(db, 'partners'),
-          where('approvalStatus', '==', 'approved'),
-          limit(DISTINCT_SCAN_CAP),
-        ),
-      );
-      const rows = snap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
-          approvalStatus: typeof data.approvalStatus === 'string' ? data.approvalStatus : '',
-        };
-      });
-      const distinctApproved = countDistinctApprovedPartners(rows);
+      const rows: Record<string, unknown>[] = isUsingSupabase()
+        ? await sbQueryDocs<Record<string, unknown>>(['partners'], {
+            filters: [{ field: 'approvalStatus', op: '==', value: 'approved' }],
+            limit: DISTINCT_SCAN_CAP,
+          })
+        : (
+            await getDocs(
+              query(
+                collection(db, 'partners'),
+                where('approvalStatus', '==', 'approved'),
+                limit(DISTINCT_SCAN_CAP),
+              ),
+            )
+          ).docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+      const normalized = rows.map((data) => ({
+        id: String(data.id || ''),
+        ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+        approvalStatus: typeof data.approvalStatus === 'string' ? data.approvalStatus : '',
+      }));
+      const distinctApproved = countDistinctApprovedPartners(normalized);
       sourcingPartners = {
         count: distinctApproved,
         source: 'firestore_live',
         note:
-          snap.size >= DISTINCT_SCAN_CAP
+          rows.length >= DISTINCT_SCAN_CAP
             ? `distinct approved partners (capped ${DISTINCT_SCAN_CAP})`
             : 'distinct approved sourcing partners (admin)',
       };
@@ -135,11 +142,13 @@ export async function fetchPersistedPilotCollectionCounts(options: {
   };
   if (options.isSignedIn) {
     try {
-      const snap = await getCountFromServer(collection(db, 'rfqs'));
+      const total = isUsingSupabase()
+        ? await sbCountRows(['rfqs'])
+        : (await getCountFromServer(collection(db, 'rfqs'))).data().count;
       rfqsTotal = {
-        count: snap.data().count,
+        count: total,
         source: 'firestore_aggregate',
-        note: 'rfqs live server count',
+        note: isUsingSupabase() ? 'rfqs live postgres count' : 'rfqs live server count',
       };
     } catch {
       rfqsTotal = {
@@ -166,27 +175,31 @@ export async function listPilotCohortRecords(options: {
   }
   try {
     const cap = Math.min(Math.max(options.maxResults || 100, 1), 200);
-    const snap = await getDocs(
-      query(collection(db, 'pilot_cohorts'), orderBy('joinedAt', 'desc'), limit(cap)),
-    );
-    const records: PilotCohortRecord[] = snap.docs.map((d) => {
-      const data = d.data() as Record<string, unknown>;
-      return {
-        id: String(data.id || d.id),
-        pilotCohortId: String(data.pilotCohortId || ''),
-        organizationId: String(data.organizationId || ''),
-        participantType: (data.participantType as PilotCohortRecord['participantType']) || 'supplier',
-        invitationStatus: (data.invitationStatus as PilotCohortRecord['invitationStatus']) || 'invited',
-        approvalStatus: (data.approvalStatus as PilotCohortRecord['approvalStatus']) || 'pending',
-        joinedAtIso: tsToIso(data.joinedAt),
-        active: Boolean(data.active),
-        dataProvenance: (data.dataProvenance as PilotCohortRecord['dataProvenance']) || 'pilot_cohort',
-        verificationStatus:
-          (data.verificationStatus as PilotCohortRecord['verificationStatus']) || 'pending_verification',
-        authorizedAdminUid: String(data.authorizedAdminUid || ''),
-        persisted: true,
-      };
-    });
+    const rawRows: Record<string, unknown>[] = isUsingSupabase()
+      ? await sbQueryDocs<Record<string, unknown>>(['pilot_cohorts'], {
+          orderBy: [{ field: 'joinedAt', direction: 'desc' }],
+          limit: cap,
+        })
+      : (
+          await getDocs(
+            query(collection(db, 'pilot_cohorts'), orderBy('joinedAt', 'desc'), limit(cap)),
+          )
+        ).docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+    const records: PilotCohortRecord[] = rawRows.map((data) => ({
+      id: String(data.id || ''),
+      pilotCohortId: String(data.pilotCohortId || ''),
+      organizationId: String(data.organizationId || ''),
+      participantType: (data.participantType as PilotCohortRecord['participantType']) || 'supplier',
+      invitationStatus: (data.invitationStatus as PilotCohortRecord['invitationStatus']) || 'invited',
+      approvalStatus: (data.approvalStatus as PilotCohortRecord['approvalStatus']) || 'pending',
+      joinedAtIso: tsToIso(data.joinedAt),
+      active: Boolean(data.active),
+      dataProvenance: (data.dataProvenance as PilotCohortRecord['dataProvenance']) || 'pilot_cohort',
+      verificationStatus:
+        (data.verificationStatus as PilotCohortRecord['verificationStatus']) || 'pending_verification',
+      authorizedAdminUid: String(data.authorizedAdminUid || ''),
+      persisted: true,
+    }));
     return {
       records,
       available: true,
@@ -205,7 +218,7 @@ export async function createPilotCohortRecord(
   record: PilotCohortRecord,
   adminUid: string,
 ): Promise<PilotCohortRecord> {
-  await setDoc(doc(db, 'pilot_cohorts', record.id), {
+  const payload = {
     id: record.id,
     pilotCohortId: record.pilotCohortId,
     organizationId: record.organizationId,
@@ -216,10 +229,20 @@ export async function createPilotCohortRecord(
     dataProvenance: record.dataProvenance,
     verificationStatus: record.verificationStatus,
     authorizedAdminUid: adminUid,
-    joinedAt: serverTimestamp(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['pilot_cohorts', record.id], {
+      ...payload,
+      joinedAt: new Date().toISOString(),
+    });
+  } else {
+    await setDoc(doc(db, 'pilot_cohorts', record.id), {
+      ...payload,
+      joinedAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
   return {
     ...record,
     authorizedAdminUid: adminUid,
@@ -233,34 +256,46 @@ export async function listPilotFeedbackEntries(options: {
   maxResults?: number;
 }): Promise<PilotFeedbackEntry[]> {
   const cap = Math.min(Math.max(options.maxResults || 30, 1), 100);
-  const colRef = collection(db, 'pilot_feedback');
-  const q = options.isAdmin
-    ? query(colRef, orderBy('createdAt', 'desc'), limit(cap))
-    : query(colRef, where('reporterUid', '==', options.uid), orderBy('createdAt', 'desc'), limit(cap));
+  const rawRows: Record<string, unknown>[] = isUsingSupabase()
+    ? await sbQueryDocs<Record<string, unknown>>(['pilot_feedback'], {
+        filters: options.isAdmin
+          ? []
+          : [{ field: 'reporterUid', op: '==', value: options.uid }],
+        orderBy: [{ field: 'createdAt', direction: 'desc' }],
+        limit: cap,
+      })
+    : (
+        await getDocs(
+          options.isAdmin
+            ? query(collection(db, 'pilot_feedback'), orderBy('createdAt', 'desc'), limit(cap))
+            : query(
+                collection(db, 'pilot_feedback'),
+                where('reporterUid', '==', options.uid),
+                orderBy('createdAt', 'desc'),
+                limit(cap),
+              ),
+        )
+      ).docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
 
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => {
-    const data = d.data() as Record<string, unknown>;
-    return {
-      id: String(data.id || d.id),
-      orgId: String(data.orgId || 'personal'),
-      reporterUid: String(data.reporterUid || ''),
-      category: (data.category as PilotFeedbackEntry['category']) || 'workflow',
-      severity: (data.severity as PilotFeedbackEntry['severity']) || 'medium',
-      module: String(data.affectedModule || data.module || ''),
-      summary: String(data.description || data.summary || ''),
-      attachmentUrl: typeof data.attachmentUrl === 'string' ? data.attachmentUrl : '',
-      status: (data.status as PilotFeedbackStatus) || 'submitted',
-      assignedOperatorUid: typeof data.assignedOperatorUid === 'string' ? data.assignedOperatorUid : '',
-      resolution: typeof data.resolution === 'string' ? data.resolution : '',
-      auditHistory: Array.isArray(data.auditHistory)
-        ? (data.auditHistory as PilotFeedbackAuditEvent[])
-        : [],
-      createdAtIso: tsToIso(data.createdAt),
-      updatedAtIso: tsToIso(data.updatedAt),
-      persisted: true,
-    };
-  });
+  return rawRows.map((data) => ({
+    id: String(data.id || ''),
+    orgId: String(data.orgId || 'personal'),
+    reporterUid: String(data.reporterUid || ''),
+    category: (data.category as PilotFeedbackEntry['category']) || 'workflow',
+    severity: (data.severity as PilotFeedbackEntry['severity']) || 'medium',
+    module: String(data.affectedModule || data.module || ''),
+    summary: String(data.description || data.summary || ''),
+    attachmentUrl: typeof data.attachmentUrl === 'string' ? data.attachmentUrl : '',
+    status: (data.status as PilotFeedbackStatus) || 'submitted',
+    assignedOperatorUid: typeof data.assignedOperatorUid === 'string' ? data.assignedOperatorUid : '',
+    resolution: typeof data.resolution === 'string' ? data.resolution : '',
+    auditHistory: Array.isArray(data.auditHistory)
+      ? (data.auditHistory as PilotFeedbackAuditEvent[])
+      : [],
+    createdAtIso: tsToIso(data.createdAt),
+    updatedAtIso: tsToIso(data.updatedAt),
+    persisted: true,
+  }));
 }
 
 export async function createPilotFeedbackEntry(
@@ -291,7 +326,15 @@ export async function createPilotFeedbackEntry(
     updatedAt: serverTimestamp(),
   };
 
-  await setDoc(doc(db, 'pilot_feedback', entry.id), payload);
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['pilot_feedback', entry.id], {
+      ...payload,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  } else {
+    await setDoc(doc(db, 'pilot_feedback', entry.id), payload);
+  }
   return {
     ...entry,
     reporterUid: authenticatedUid,
@@ -326,13 +369,22 @@ export async function transitionPilotFeedbackStatus(params: {
   const assigned = (params.assignedOperatorUid ?? entry.assignedOperatorUid ?? '').slice(0, 64);
   const resText = (params.resolution ?? entry.resolution ?? '').slice(0, 800);
 
-  await updateDoc(doc(db, 'pilot_feedback', entry.id), {
-    status: nextStatus,
-    assignedOperatorUid: assigned,
-    resolution: resText,
-    auditHistory: nextAudit,
-    updatedAt: serverTimestamp(),
-  });
+  if (isUsingSupabase()) {
+    await sbUpdateDoc(['pilot_feedback', entry.id], {
+      status: nextStatus,
+      assignedOperatorUid: assigned,
+      resolution: resText,
+      auditHistory: nextAudit,
+    });
+  } else {
+    await updateDoc(doc(db, 'pilot_feedback', entry.id), {
+      status: nextStatus,
+      assignedOperatorUid: assigned,
+      resolution: resText,
+      auditHistory: nextAudit,
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   return {
     ...entry,

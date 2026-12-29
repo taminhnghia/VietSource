@@ -78,6 +78,10 @@ export default defineConfig(() => {
               handler: 'NetworkOnly',
             },
             {
+              urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/(auth|rest|realtime|storage)\/v1\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -132,6 +136,7 @@ export default defineConfig(() => {
         output: {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/@supabase/')) return 'vendor-supabase';
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
             if (id.includes('/recharts/') || id.includes('/d3-') || id.includes('/victory-vendor/')) {
               return 'vendor-charts';

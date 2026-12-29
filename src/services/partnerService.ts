@@ -9,6 +9,8 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import { sbQueryDocs, sbUpsertDoc } from '../lib/supabaseDb';
 
 export type PartnerType =
   | 'sourcing_agent'
@@ -123,7 +125,7 @@ export async function registerPartnerProfile(params: {
 }): Promise<string> {
   const id = safeId('ptn');
   const referralCode = `VS-${id.slice(-6).toUpperCase()}`;
-  await setDoc(doc(db, 'partners', id), {
+  const payload = {
     id,
     ownerUid: params.ownerUid,
     partnerType: params.partnerType,
@@ -133,6 +135,13 @@ export async function registerPartnerProfile(params: {
     commissionRatePct: Math.min(25, Math.max(0, params.commissionRatePct)),
     referralCode,
     nexoOneSyncReady: true,
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['partners', id], payload);
+    return id;
+  }
+  await setDoc(doc(db, 'partners', id), {
+    ...payload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -148,7 +157,7 @@ export async function registerPartnerLead(params: {
   dedupeKey: string;
 }): Promise<string> {
   const id = safeId('ref');
-  await setDoc(doc(db, 'partner_referrals', id), {
+  const payload = {
     id,
     partnerOwnerUid: params.partnerOwnerUid,
     referredOwnerUid: params.referredOwnerUid,
@@ -157,6 +166,13 @@ export async function registerPartnerLead(params: {
     dealEstimateUsd: Math.max(0, Number(params.dealEstimateUsd) || 0),
     dedupeKey: params.dedupeKey,
     status: 'registered',
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['partner_referrals', id], payload);
+    return id;
+  }
+  await setDoc(doc(db, 'partner_referrals', id), {
+    ...payload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -165,6 +181,12 @@ export async function registerPartnerLead(params: {
 
 export async function fetchMyPartnerReferrals(partnerOwnerUid: string): Promise<PartnerReferral[]> {
   try {
+    if (isUsingSupabase()) {
+      return await sbQueryDocs<PartnerReferral>(['partner_referrals'], {
+        filters: [{ field: 'partnerOwnerUid', op: '==', value: partnerOwnerUid }],
+        limit: 25,
+      });
+    }
     const q = query(
       collection(db, 'partner_referrals'),
       where('partnerOwnerUid', '==', partnerOwnerUid),

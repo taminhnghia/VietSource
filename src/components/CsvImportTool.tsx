@@ -11,6 +11,8 @@ import {
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import type { LangCode } from '../types';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import { sbUpdateDoc, sbUpsertDoc } from '../lib/supabaseDb';
 import { useAuth } from '../context/AuthContext';
 import {
   assertImportBatchOwner,
@@ -95,7 +97,7 @@ export function CsvImportTool({ lang, existingSkus = [], orgId = 'demo_org_01' }
 
     try {
       if (canPersistToFirestore && user) {
-        await setDoc(doc(db, 'import_batches', batchId), {
+        const batchPayload = {
           id: batchId,
           orgId,
           ownerUid: user.uid,
@@ -105,9 +107,16 @@ export function CsvImportTool({ lang, existingSkus = [], orgId = 'demo_org_01' }
           averageQualityScore: record.averageQualityScore,
           status: 'committed',
           provenance: 'sandbox',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        };
+        if (isUsingSupabase()) {
+          await sbUpsertDoc(['import_batches', batchId], batchPayload);
+        } else {
+          await setDoc(doc(db, 'import_batches', batchId), {
+            ...batchPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
       const snap = createImportSnapshot(
         batchId,
@@ -162,10 +171,14 @@ export function CsvImportTool({ lang, existingSkus = [], orgId = 'demo_org_01' }
     setErrorMsg(null);
     try {
       if (canPersistToFirestore) {
-        await updateDoc(doc(db, 'import_batches', latest.batchId), {
-          status: 'rolled_back',
-          updatedAt: serverTimestamp(),
-        });
+        if (isUsingSupabase()) {
+          await sbUpdateDoc(['import_batches', latest.batchId], { status: 'rolled_back' });
+        } else {
+          await updateDoc(doc(db, 'import_batches', latest.batchId), {
+            status: 'rolled_back',
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
       setImportedRows(latest.previousState);
       setSnapshots((prev) => prev.slice(1));

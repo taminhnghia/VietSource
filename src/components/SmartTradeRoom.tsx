@@ -16,7 +16,6 @@ import {
   Truck,
   Users,
 } from 'lucide-react';
-import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import type { CurrencyCode, EscrowOrder, Incoterm, LangCode } from '../types';
 import { formatMoney } from '../i18n/translations';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
@@ -37,6 +36,7 @@ import {
   subscribeTradeRoomQuotes,
   TRADE_ROOM_STAGES,
   TradeRoomAuditEvent,
+  type TradeRoomCursor,
   TradeRoomMessage,
   TradeRoomQuoteRevision,
   TradeRoomRecord,
@@ -95,7 +95,7 @@ export function SmartTradeRoom({ orders, lang, currency, roleView }: SmartTradeR
   const [roomDoc, setRoomDoc] = useState<TradeRoomRecord | null>(null);
   const [messages, setMessages] = useState<TradeRoomMessage[]>([]);
   const [olderMessages, setOlderMessages] = useState<TradeRoomMessage[]>([]);
-  const [oldestCursor, setOldestCursor] = useState<QueryDocumentSnapshot | null>(null);
+  const [oldestCursor, setOldestCursor] = useState<TradeRoomCursor | null>(null);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [failedMessages, setFailedMessages] = useState<FailedMessageItem[]>([]);

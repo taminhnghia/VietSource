@@ -11,6 +11,8 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import { sbQueryDocs, sbUpdateDoc, sbUpsertDoc } from '../lib/supabaseDb';
 
 export type SourcingRequestKind = 'supplier_onboarding' | 'buyer_profile' | 'buying_office';
 export type ServicePricingModel =
@@ -132,7 +134,7 @@ export async function saveSourcingRequest(params: {
   payload: Record<string, unknown>;
 }): Promise<string> {
   const id = params.id || safeId(params.requestKind);
-  await setDoc(doc(db, 'sourcing_requests', id), {
+  const record = {
     id,
     ownerUid: params.ownerUid,
     requestKind: params.requestKind,
@@ -140,6 +142,13 @@ export async function saveSourcingRequest(params: {
     title: params.title.slice(0, 160),
     completionScore: Math.min(100, Math.max(0, Math.round(params.completionScore))),
     payload: params.payload,
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['sourcing_requests', id], record);
+    return id;
+  }
+  await setDoc(doc(db, 'sourcing_requests', id), {
+    ...record,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -150,6 +159,11 @@ export async function fetchMySourcingRequests(
   ownerUid: string,
   requestKind?: SourcingRequestKind,
 ): Promise<SourcingRequestRecord[]> {
+  if (isUsingSupabase()) {
+    const filters = [{ field: 'ownerUid', op: '==' as const, value: ownerUid }];
+    if (requestKind) filters.push({ field: 'requestKind', op: '==' as const, value: requestKind });
+    return await sbQueryDocs<SourcingRequestRecord>(['sourcing_requests'], { filters, limit: 25 });
+  }
   const constraints = [where('ownerUid', '==', ownerUid)];
   if (requestKind) constraints.push(where('requestKind', '==', requestKind));
   const q = query(collection(db, 'sourcing_requests'), ...constraints, limit(25));
@@ -168,7 +182,7 @@ export async function createServiceListing(params: {
   summary: string;
 }): Promise<string> {
   const id = safeId('svc');
-  await setDoc(doc(db, 'service_listings', id), {
+  const payload = {
     id,
     ownerUid: params.ownerUid,
     providerName: params.providerName.slice(0, 120),
@@ -179,6 +193,13 @@ export async function createServiceListing(params: {
     leadDays: Math.min(365, Math.max(1, Math.round(params.leadDays || 5))),
     summary: params.summary.slice(0, 400),
     verifiedByAdmin: false, // Always false on non-admin create (rule-enforced)
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['service_listings', id], payload);
+    return id;
+  }
+  await setDoc(doc(db, 'service_listings', id), {
+    ...payload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -187,6 +208,12 @@ export async function createServiceListing(params: {
 
 export async function fetchPublicServiceListings(): Promise<TradeServiceListing[]> {
   try {
+    if (isUsingSupabase()) {
+      return await sbQueryDocs<TradeServiceListing>(['service_listings'], {
+        orderBy: [{ field: 'createdAt', direction: 'desc' }],
+        limit: 40,
+      });
+    }
     const q = query(collection(db, 'service_listings'), orderBy('createdAt', 'desc'), limit(40));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as TradeServiceListing);
@@ -206,7 +233,7 @@ export async function createServiceOrder(params: {
   estimatedFeeUsd: number;
 }): Promise<string> {
   const id = safeId('so');
-  await setDoc(doc(db, 'service_orders', id), {
+  const payload = {
     id,
     serviceId: params.serviceId.slice(0, 100),
     serviceTitle: params.serviceTitle.slice(0, 160),
@@ -219,6 +246,13 @@ export async function createServiceOrder(params: {
     estimatedFeeUsd: Math.max(0, Number(params.estimatedFeeUsd) || 0),
     financialMode: 'sandbox_disabled',
     deliverableNote: '',
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['service_orders', id], payload);
+    return id;
+  }
+  await setDoc(doc(db, 'service_orders', id), {
+    ...payload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -230,15 +264,28 @@ export async function advanceServiceOrderStage(
   nextStage: ServiceOrderStage,
   deliverableNote?: string,
 ): Promise<void> {
-  await updateDoc(doc(db, 'service_orders', serviceOrderId), {
+  const patch = {
     stage: nextStage,
     ...(deliverableNote !== undefined ? { deliverableNote: deliverableNote.slice(0, 400) } : {}),
+  };
+  if (isUsingSupabase()) {
+    await sbUpdateDoc(['service_orders', serviceOrderId], patch);
+    return;
+  }
+  await updateDoc(doc(db, 'service_orders', serviceOrderId), {
+    ...patch,
     updatedAt: serverTimestamp(),
   });
 }
 
 export async function fetchMyServiceOrders(uid: string): Promise<ServiceOrderRecord[]> {
   try {
+    if (isUsingSupabase()) {
+      return await sbQueryDocs<ServiceOrderRecord>(['service_orders'], {
+        filters: [{ field: 'buyerUid', op: '==', value: uid }],
+        limit: 25,
+      });
+    }
     const q = query(collection(db, 'service_orders'), where('buyerUid', '==', uid), limit(25));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as ServiceOrderRecord);

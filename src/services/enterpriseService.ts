@@ -10,6 +10,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isUsingSupabase } from '../lib/supabase';
+import { sbQueryDocs, sbRpc, sbUpdateDoc, sbUpsertDoc } from '../lib/supabaseDb';
 import type { SupplierStorefront } from '../types';
 
 export type EnterpriseOrgType =
@@ -302,20 +304,42 @@ export async function createEnterpriseOrg(params: {
     );
   }
   const id = safeId('org');
+  const cleanName = params.name.trim().slice(0, 160);
+  const cleanCountry = params.country.trim().slice(0, 80);
+  const cleanDepts = params.departments.filter(Boolean).slice(0, 20);
+  const cleanBranches = params.branches.filter(Boolean).slice(0, 20);
+  const threshold = Math.max(0, Number(params.approvalThresholdUsd ?? 10000));
+  const budget = Math.max(0, Number(params.budgetTotalUsd ?? 250000));
+
+  if (isUsingSupabase()) {
+    await sbRpc<string>('create_organization_with_owner', {
+      p_org_id: id,
+      p_name: cleanName,
+      p_org_type: params.orgType,
+      p_country: cleanCountry,
+      p_owner_email: normalizedOwnerEmail,
+      p_departments: cleanDepts,
+      p_branches: cleanBranches,
+      p_approval_threshold_usd: threshold,
+      p_budget_total_usd: budget,
+    });
+    return id;
+  }
+
   const batch = writeBatch(db);
   batch.set(doc(db, 'organizations', id), {
     id,
     ownerUid: params.ownerUid,
-    name: params.name.trim().slice(0, 160),
+    name: cleanName,
     orgType: params.orgType,
-    country: params.country.trim().slice(0, 80),
+    country: cleanCountry,
     verificationStatus: 'unverified_demo',
     status: 'active',
-    departments: params.departments.filter(Boolean).slice(0, 20),
-    branches: params.branches.filter(Boolean).slice(0, 20),
+    departments: cleanDepts,
+    branches: cleanBranches,
     memberUids: [params.ownerUid],
-    approvalThresholdUsd: Math.max(0, Number(params.approvalThresholdUsd ?? 10000)),
-    budgetTotalUsd: Math.max(0, Number(params.budgetTotalUsd ?? 250000)),
+    approvalThresholdUsd: threshold,
+    budgetTotalUsd: budget,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -333,6 +357,21 @@ export async function createEnterpriseOrg(params: {
 
 export async function fetchMyOrganizations(uid: string): Promise<EnterpriseOrganization[]> {
   const byId = new Map<string, EnterpriseOrganization>();
+  if (isUsingSupabase()) {
+    const [owned, memberOf] = await Promise.all([
+      sbQueryDocs<EnterpriseOrganization>(['organizations'], {
+        filters: [{ field: 'ownerUid', op: '==', value: uid }],
+        limit: 15,
+      }),
+      sbQueryDocs<EnterpriseOrganization>(['organizations'], {
+        filters: [{ field: 'memberUids', op: 'array-contains', value: uid }],
+        limit: 15,
+      }),
+    ]);
+    for (const org of owned) byId.set(org.id, org);
+    for (const org of memberOf) byId.set(org.id, org);
+    return Array.from(byId.values());
+  }
   const ownerQ = query(collection(db, 'organizations'), where('ownerUid', '==', uid), limit(15));
   const ownerSnap = await getDocs(ownerQ);
   for (const d of ownerSnap.docs) {
@@ -351,6 +390,9 @@ export async function fetchMyOrganizations(uid: string): Promise<EnterpriseOrgan
 }
 
 export async function fetchOrgMembers(orgId: string): Promise<OrganizationMember[]> {
+  if (isUsingSupabase()) {
+    return await sbQueryDocs<OrganizationMember>(['organizations', orgId, 'members'], { limit: 50 });
+  }
   const q = query(collection(db, 'organizations', orgId, 'members'), limit(50));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrganizationMember, 'id'>) }));
@@ -362,8 +404,19 @@ export async function inviteOrgMember(
   role: EnterpriseRole,
 ): Promise<string> {
   const memberId = safeId('mem');
-  await setDoc(doc(db, 'organizations', orgId, 'members', memberId), {
+  const payload = {
+    id: memberId,
+    orgId,
     email: email.trim().toLowerCase().slice(0, 180),
+    role,
+    status: 'invited',
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['organizations', orgId, 'members', memberId], payload);
+    return memberId;
+  }
+  await setDoc(doc(db, 'organizations', orgId, 'members', memberId), {
+    email: payload.email,
     role,
     status: 'invited',
     createdAt: serverTimestamp(),
@@ -376,6 +429,13 @@ export async function acceptOrgInvite(
   memberId: string,
   memberUid: string,
 ): Promise<void> {
+  if (isUsingSupabase()) {
+    await sbRpc('accept_org_invite', {
+      p_org_id: orgId,
+      p_member_id: memberId,
+    });
+    return;
+  }
   const { updateDoc } = await import('firebase/firestore');
   await updateDoc(doc(db, 'organizations', orgId, 'members', memberId), {
     status: 'active',
@@ -389,7 +449,14 @@ export async function revokeOrgMember(
   memberId: string,
   memberUid?: string,
 ): Promise<void> {
-  const { arrayRemove, updateDoc, writeBatch } = await import('firebase/firestore');
+  if (isUsingSupabase()) {
+    await sbRpc('revoke_org_member', {
+      p_org_id: orgId,
+      p_member_id: memberId,
+    });
+    return;
+  }
+  const { arrayRemove, writeBatch } = await import('firebase/firestore');
   const batch = writeBatch(db);
   batch.update(doc(db, 'organizations', orgId, 'members', memberId), {
     status: 'revoked',
@@ -416,7 +483,7 @@ export async function createProcurementRequisition(params: {
   lifecycleStage?: ProcurementLifecycleStage;
 }): Promise<string> {
   const id = safeId('prq');
-  await setDoc(doc(db, 'procurement_requisitions', id), {
+  const payload = {
     id,
     orgId: params.orgId,
     requesterUid: params.requesterUid,
@@ -428,6 +495,13 @@ export async function createProcurementRequisition(params: {
     lifecycleStage: params.lifecycleStage || 'requisition',
     linesCount: Math.min(50, Math.max(1, Math.round(params.linesCount || 1))),
     splitAwardEnabled: Boolean(params.splitAwardEnabled),
+  };
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(['procurement_requisitions', id], payload);
+    return id;
+  }
+  await setDoc(doc(db, 'procurement_requisitions', id), {
+    ...payload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -439,15 +513,28 @@ export async function transitionRequisitionStatus(
   status: ProcurementRequisition['status'],
   lifecycleStage?: ProcurementLifecycleStage,
 ): Promise<void> {
-  const { updateDoc } = await import('firebase/firestore');
-  await updateDoc(doc(db, 'procurement_requisitions', reqId), {
+  const patch = {
     status,
     ...(lifecycleStage ? { lifecycleStage } : {}),
+  };
+  if (isUsingSupabase()) {
+    await sbUpdateDoc(['procurement_requisitions', reqId], patch);
+    return;
+  }
+  const { updateDoc } = await import('firebase/firestore');
+  await updateDoc(doc(db, 'procurement_requisitions', reqId), {
+    ...patch,
     updatedAt: serverTimestamp(),
   });
 }
 
 export async function fetchMyRequisitions(requesterUid: string): Promise<ProcurementRequisition[]> {
+  if (isUsingSupabase()) {
+    return await sbQueryDocs<ProcurementRequisition>(['procurement_requisitions'], {
+      filters: [{ field: 'requesterUid', op: '==', value: requesterUid }],
+      limit: 25,
+    });
+  }
   const q = query(
     collection(db, 'procurement_requisitions'),
     where('requesterUid', '==', requesterUid),
@@ -458,6 +545,12 @@ export async function fetchMyRequisitions(requesterUid: string): Promise<Procure
 }
 
 export async function fetchOrgRequisitions(orgId: string): Promise<ProcurementRequisition[]> {
+  if (isUsingSupabase()) {
+    return await sbQueryDocs<ProcurementRequisition>(['procurement_requisitions'], {
+      filters: [{ field: 'orgId', op: '==', value: orgId }],
+      limit: 50,
+    });
+  }
   const q = query(
     collection(db, 'procurement_requisitions'),
     where('orgId', '==', orgId),

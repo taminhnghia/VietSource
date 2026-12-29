@@ -55,10 +55,18 @@ if (useEmulators) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'roarcoffee.vn@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'taminhnghia.com@gmail.com';
 
 async function testConnection() {
   if (useEmulators) return;
+  const explicitProvider = (import.meta.env.VITE_DATA_PROVIDER || '').trim().toLowerCase();
+  const hasSupabase =
+    Boolean(import.meta.env.VITE_SUPABASE_URL) &&
+    Boolean(import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
+  // Skip Firestore probe when Supabase is active (Firebase kept strictly for rollback)
+  if (explicitProvider === 'supabase' || (explicitProvider !== 'firebase' && hasSupabase)) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

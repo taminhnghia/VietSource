@@ -20,6 +20,8 @@ import {
 import { CompanyLogoBadge } from './CompanyLogoBadge';
 import { DataProvenanceBadge } from './DataProvenanceBadge';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../lib/firebase';
+import { getSupabaseClient, isUsingSupabase } from '../lib/supabase';
 
 interface AiSourcingHubProps {
   suppliers: SupplierStorefront[];
@@ -76,7 +78,9 @@ export function AiSourcingHub({
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (user) {
-        const token = await user.getIdToken().catch(() => null);
+        const token = isUsingSupabase()
+          ? (await getSupabaseClient()?.auth.getSession().catch(() => null))?.data.session?.access_token ?? null
+          : await auth.currentUser?.getIdToken().catch(() => null) ?? null;
         if (token) headers.Authorization = `Bearer ${token}`;
       }
 

@@ -15,6 +15,16 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { clampString, handleFirestoreError, OperationType, sanitizeId } from '../lib/firestoreError';
+import { ACTIVE_APP_ENV, getActiveSessionUid, isUsingSupabase } from '../lib/supabase';
+import {
+  sbDeleteDoc,
+  sbQueryDocs,
+  sbRpc,
+  sbSubscribeQuery,
+  sbUpdateDoc,
+  sbUpsertDoc,
+  type DbQueryOptions,
+} from '../lib/supabaseDb';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS, PRODUCT_IMAGES } from '../data/seedCatalog';
 import {
   BlanketContract,
@@ -61,6 +71,56 @@ import {
   UserRole,
   WatchlistTag,
 } from '../types';
+
+function getActiveUid(): string | undefined {
+  return isUsingSupabase() ? getActiveSessionUid() ?? undefined : auth.currentUser?.uid;
+}
+
+async function vsSet(pathSegments: string[], payload: Record<string, unknown>): Promise<void> {
+  if (isUsingSupabase()) {
+    await sbUpsertDoc(pathSegments, payload);
+    return;
+  }
+  const ref = doc(db, pathSegments[0], ...pathSegments.slice(1));
+  await setDoc(ref, {
+    ...payload,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+async function vsUpdate(pathSegments: string[], patch: Record<string, unknown>): Promise<void> {
+  if (isUsingSupabase()) {
+    await sbUpdateDoc(pathSegments, patch);
+    return;
+  }
+  const ref = doc(db, pathSegments[0], ...pathSegments.slice(1));
+  await updateDoc(ref, {
+    ...patch,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+async function vsDelete(pathSegments: string[]): Promise<void> {
+  if (isUsingSupabase()) {
+    await sbDeleteDoc(pathSegments);
+    return;
+  }
+  const ref = doc(db, pathSegments[0], ...pathSegments.slice(1));
+  await deleteDoc(ref);
+}
+
+async function vsQuery<T>(
+  pathSegments: string[],
+  options: DbQueryOptions,
+  fbQuery: ReturnType<typeof query>,
+): Promise<T[]> {
+  if (isUsingSupabase()) {
+    return await sbQueryDocs<T>(pathSegments, options);
+  }
+  const snap = await getDocs(fbQuery);
+  return snap.docs.map((d) => d.data() as T);
+}
 
 export const DEMO_GROUP_BUYS: GroupBuyPool[] = [
   {
@@ -129,37 +189,41 @@ export async function fetchPublicCatalog(): Promise<{
   let liveGroupBuys: GroupBuyPool[] = [];
 
   try {
-    const supSnap = await getDocs(
+    liveSuppliers = await vsQuery<SupplierStorefront>(
+      ['suppliers'],
+      { filters: [{ field: 'status', op: '==', value: 'verified' }], limit: 100 },
       query(collection(db, 'suppliers'), where('status', '==', 'verified'), limit(100)),
     );
-    liveSuppliers = supSnap.docs.map((d) => d.data() as SupplierStorefront);
   } catch (err) {
     console.warn('Public suppliers fetch skipped/fallback:', err);
   }
 
   try {
-    const prodSnap = await getDocs(
+    liveProducts = await vsQuery<ProductListing>(
+      ['products'],
+      { filters: [{ field: 'status', op: '==', value: 'active' }], limit: 200 },
       query(collection(db, 'products'), where('status', '==', 'active'), limit(200)),
     );
-    liveProducts = prodSnap.docs.map((d) => d.data() as ProductListing);
   } catch (err) {
     console.warn('Public products fetch skipped/fallback:', err);
   }
 
   try {
-    const rfqSnap = await getDocs(
+    liveRfqs = await vsQuery<RfqRequest>(
+      ['rfqs'],
+      { filters: [{ field: 'status', op: '==', value: 'open' }], limit: 30 },
       query(collection(db, 'rfqs'), where('status', '==', 'open'), limit(30)),
     );
-    liveRfqs = rfqSnap.docs.map((d) => d.data() as RfqRequest);
   } catch (err) {
     console.warn('Public RFQs fetch skipped/fallback:', err);
   }
 
   try {
-    const gbSnap = await getDocs(
+    liveGroupBuys = await vsQuery<GroupBuyPool>(
+      ['group_buys'],
+      { filters: [{ field: 'status', op: 'in', value: ['open', 'moq_reached'] }], limit: 30 },
       query(collection(db, 'group_buys'), where('status', 'in', ['open', 'moq_reached']), limit(30)),
     );
-    liveGroupBuys = gbSnap.docs.map((d) => d.data() as GroupBuyPool);
   } catch (err) {
     console.warn('Public group buys fetch skipped/fallback:', err);
   }
@@ -195,10 +259,29 @@ export async function fetchPublicCatalog(): Promise<{
 }
 
 export async function seedCatalogAsAdmin(): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
 
   try {
+    if (isUsingSupabase()) {
+      for (const sup of DEMO_SUPPLIERS) {
+        const { isDemo: _d, ...clean } = sup;
+        await sbUpsertDoc(['suppliers', sup.id], { ...clean, ownerUid: uid });
+      }
+      for (const prod of DEMO_PRODUCTS) {
+        const { isDemo: _d, ...clean } = prod;
+        await sbUpsertDoc(['products', prod.id], { ...clean, supplierOwnerUid: uid });
+      }
+      for (const rfq of DEMO_RFQS) {
+        const { isDemo: _d, ...clean } = rfq;
+        await sbUpsertDoc(['rfqs', rfq.id], { ...clean, buyerUid: uid, quoteCount: 0 });
+      }
+      for (const gb of DEMO_GROUP_BUYS) {
+        const { isDemo: _d, ...clean } = gb;
+        await sbUpsertDoc(['group_buys', gb.id], { ...clean, creatorUid: uid, participantCount: 1 });
+      }
+      return;
+    }
     const ops: Array<() => { ref: ReturnType<typeof doc>; payload: Record<string, unknown> }> = [];
 
     for (const sup of DEMO_SUPPLIERS) {
@@ -295,7 +378,7 @@ export async function registerSupplierStorefront(input: {
   membershipExpiresAt?: string;
   coverImage?: string;
 }): Promise<SupplierStorefront> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('sup');
   const path = `suppliers/${id}`;
@@ -355,11 +438,7 @@ export async function registerSupplierStorefront(input: {
   };
 
   try {
-    await setDoc(doc(db, 'suppliers', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['suppliers', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -372,14 +451,13 @@ export async function updateSupplierByOwner(
 ): Promise<void> {
   const path = `suppliers/${supplierId}`;
   try {
-    await updateDoc(doc(db, 'suppliers', supplierId), {
+    await vsUpdate(['suppliers', supplierId], {
       companyName: clampString(patch.companyName || '', 160),
       province: clampString(patch.province || '', 80),
       industrialZone: clampString(patch.industrialZone || '', 140),
       retailEnabled: Boolean(patch.retailEnabled),
       oemOdm: Boolean(patch.oemOdm),
       description: clampString(patch.description || '', 1200),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -429,7 +507,7 @@ export async function updateSupplierDecoration(
   }
 
   try {
-    await updateDoc(doc(db, 'suppliers', supplierId), payload);
+    await vsUpdate(['suppliers', supplierId], payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -452,7 +530,7 @@ export async function bulkCreateProductListings(
     specsSummary: string;
   }[],
 ): Promise<number> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để đăng hàng loạt.');
   if (rows.length === 0) return 0;
 
@@ -467,6 +545,51 @@ export async function bulkCreateProductListings(
 
   const limited = rows.slice(0, 25);
   try {
+    if (isUsingSupabase()) {
+      for (const row of limited) {
+        const id = sanitizeId('prod');
+        const moq = Math.max(1, Math.round(Number(row.moq) || 50));
+        const p1 = Math.max(0.1, Number(row.tier1PriceUsd) || 10);
+        const p2 = Number((p1 * 0.92).toFixed(2));
+        const p3 = Number((p1 * 0.85).toFixed(2));
+        const retail = Math.max(p1, Number(row.retailPriceUsd) || Number((p1 * 1.65).toFixed(2)));
+        const record: ProductListing = {
+          id,
+          supplierId: supplier.id,
+          supplierOwnerUid: supplier.ownerUid,
+          supplierName: clampString(supplier.companyName, 160),
+          supplierProvince: clampString(supplier.province, 80),
+          title: clampString(row.title, 180),
+          category: row.category,
+          channel: row.channel,
+          moq,
+          unit: clampString(row.unit || 'sp', 30),
+          fobPriceMinUsd: p3,
+          fobPriceMaxUsd: Number(p1.toFixed(2)),
+          retailPriceUsd: Number(retail.toFixed(2)),
+          tier1Qty: moq,
+          tier1PriceUsd: Number(p1.toFixed(2)),
+          tier2Qty: moq * 5,
+          tier2PriceUsd: p2,
+          tier3Qty: moq * 15,
+          tier3PriceUsd: p3,
+          stockQty: Math.max(10, Math.round(Number(row.stockQty) || 2000)),
+          leadTimeDays: Math.max(1, Math.min(365, Math.round(Number(row.leadTimeDays) || 14))),
+          fobPort: clampString(row.fobPort || supplier.exportPorts[0] || 'Cảng Cát Lái (TP.HCM)', 80),
+          hsCode: clampString(row.hsCode || '8479.89.00', 30),
+          oemAvailable: supplier.oemOdm,
+          sampleAvailable: true,
+          samplePriceUsd: Number(Math.max(12, retail).toFixed(2)),
+          certifications: supplier.certifications.slice(0, 8),
+          specsSummary: clampString(row.specsSummary || row.title, 800),
+          imageUrl: imageMap[row.category] || PRODUCT_IMAGES.coffee,
+          status: 'active',
+          featured: false,
+        };
+        await sbUpsertDoc(['products', id], { ...record });
+      }
+      return limited.length;
+    }
     const batch = writeBatch(db);
     for (const row of limited) {
       const id = sanitizeId('prod');
@@ -528,11 +651,7 @@ export async function moderateSupplierAsAdmin(
 ): Promise<void> {
   const path = `suppliers/${supplierId}`;
   try {
-    await updateDoc(doc(db, 'suppliers', supplierId), {
-      status,
-      tier,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['suppliers', supplierId], { status, tier });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -544,10 +663,11 @@ export async function moderateSupplierAsAdmin(
 export async function fetchSupplierStaff(supplierId: string, ownerUid: string): Promise<SupplierStaff[]> {
   const path = `suppliers/${supplierId}/staff`;
   try {
-    const snap = await getDocs(
+    return await vsQuery<SupplierStaff>(
+      ['suppliers', supplierId, 'staff'],
+      { filters: [{ field: 'ownerUid', op: '==', value: ownerUid }], limit: 30 },
       query(collection(db, 'suppliers', supplierId, 'staff'), where('ownerUid', '==', ownerUid), limit(30)),
     );
-    return snap.docs.map((d) => d.data() as SupplierStaff);
   } catch (error) {
     console.warn('Could not fetch supplier staff:', error);
     return [];
@@ -560,7 +680,7 @@ export async function addSupplierStaff(input: {
   staffEmail: string;
   departmentRole: StaffDepartmentRole;
 }): Promise<SupplierStaff> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('stf');
   const path = `suppliers/${input.supplierId}/staff/${id}`;
@@ -574,11 +694,7 @@ export async function addSupplierStaff(input: {
     status: 'active',
   };
   try {
-    await setDoc(doc(db, 'suppliers', input.supplierId, 'staff', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['suppliers', input.supplierId, 'staff', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -593,11 +709,7 @@ export async function updateSupplierStaff(
 ): Promise<void> {
   const path = `suppliers/${supplierId}/staff/${staffId}`;
   try {
-    await updateDoc(doc(db, 'suppliers', supplierId, 'staff', staffId), {
-      departmentRole,
-      status,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['suppliers', supplierId, 'staff', staffId], { departmentRole, status });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -606,7 +718,7 @@ export async function updateSupplierStaff(
 export async function removeSupplierStaff(supplierId: string, staffId: string): Promise<void> {
   const path = `suppliers/${supplierId}/staff/${staffId}`;
   try {
-    await deleteDoc(doc(db, 'suppliers', supplierId, 'staff', staffId));
+    await vsDelete(['suppliers', supplierId, 'staff', staffId]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -638,7 +750,7 @@ export async function createProductListing(input: {
   certifications: string[];
   specsSummary: string;
 }): Promise<ProductListing> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('prod');
   const path = `products/${id}`;
@@ -696,11 +808,7 @@ export async function createProductListing(input: {
   };
 
   try {
-    await setDoc(doc(db, 'products', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['products', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -714,14 +822,11 @@ export async function updateProductStatus(
 ): Promise<void> {
   const path = `products/${productId}`;
   try {
-    const payload: Record<string, unknown> = {
-      status,
-      updatedAt: serverTimestamp(),
-    };
+    const payload: Record<string, unknown> = { status };
     if (typeof featured === 'boolean') {
       payload.featured = featured;
     }
-    await updateDoc(doc(db, 'products', productId), payload);
+    await vsUpdate(['products', productId], payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -730,7 +835,7 @@ export async function updateProductStatus(
 export async function deleteProductListing(productId: string): Promise<void> {
   const path = `products/${productId}`;
   try {
-    await deleteDoc(doc(db, 'products', productId));
+    await vsDelete(['products', productId]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -751,7 +856,7 @@ export async function createRfqRequest(input: {
   destinationPort: string;
   details: string;
 }): Promise<RfqRequest> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('rfq');
   const path = `rfqs/${id}`;
@@ -774,11 +879,7 @@ export async function createRfqRequest(input: {
   };
 
   try {
-    await setDoc(doc(db, 'rfqs', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['rfqs', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -794,7 +895,7 @@ export async function submitRfqQuote(input: {
   incoterm: Incoterm;
   notes: string;
 }): Promise<RfqQuote> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('quote');
   const path = `rfqs/${input.rfqId}/quotes/${id}`;
@@ -814,11 +915,7 @@ export async function submitRfqQuote(input: {
   };
 
   try {
-    await setDoc(doc(db, 'rfqs', input.rfqId, 'quotes', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['rfqs', input.rfqId, 'quotes', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -827,8 +924,11 @@ export async function submitRfqQuote(input: {
 
 export async function fetchQuotesForRfq(rfqId: string): Promise<RfqQuote[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'rfqs', rfqId, 'quotes'), limit(30)));
-    return snap.docs.map((d) => d.data() as RfqQuote);
+    return await vsQuery<RfqQuote>(
+      ['rfqs', rfqId, 'quotes'],
+      { limit: 30 },
+      query(collection(db, 'rfqs', rfqId, 'quotes'), limit(30)),
+    );
   } catch (error) {
     console.warn('Could not load RFQ quotes:', error);
     return [];
@@ -838,14 +938,8 @@ export async function fetchQuotesForRfq(rfqId: string): Promise<RfqQuote[]> {
 export async function acceptRfqQuote(rfqId: string, quoteId: string): Promise<void> {
   const quotePath = `rfqs/${rfqId}/quotes/${quoteId}`;
   try {
-    await updateDoc(doc(db, 'rfqs', rfqId, 'quotes', quoteId), {
-      status: 'accepted',
-      updatedAt: serverTimestamp(),
-    });
-    await updateDoc(doc(db, 'rfqs', rfqId), {
-      status: 'awarded',
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['rfqs', rfqId, 'quotes', quoteId], { status: 'accepted' });
+    await vsUpdate(['rfqs', rfqId], { status: 'awarded' });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, quotePath);
   }
@@ -875,7 +969,7 @@ export async function createEscrowOrder(input: {
   freightUsd: number;
   incoterm: OrderIncoterm;
 }): Promise<EscrowOrder> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để tạo đơn hàng.');
   const id = sanitizeId('ord');
   const orderCode = `VS-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -923,11 +1017,7 @@ export async function createEscrowOrder(input: {
   };
 
   try {
-    await setDoc(doc(db, 'orders', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['orders', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `orders/${id}`);
@@ -944,10 +1034,7 @@ export async function attachOrderTradeDoc(
   const currentDocs = Array.isArray(order.tradeDocs) ? order.tradeDocs : [];
   const nextDocs = [...currentDocs.filter((d) => d !== cleanEntry), cleanEntry].slice(0, 8);
   try {
-    await updateDoc(doc(db, 'orders', order.id), {
-      tradeDocs: nextDocs,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['orders', order.id], { tradeDocs: nextDocs });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -960,7 +1047,7 @@ export async function bookQcInspection(input: {
   inspectionType: QcInspectionType;
   scheduledDate: string;
 }): Promise<QcInspection> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để đặt lịch kiểm định.');
   const id = sanitizeId('qc');
   const path = `qc_inspections/${id}`;
@@ -989,11 +1076,7 @@ export async function bookQcInspection(input: {
   };
 
   try {
-    await setDoc(doc(db, 'qc_inspections', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['qc_inspections', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1008,11 +1091,10 @@ export async function updateQcInspectionResult(
 ): Promise<void> {
   const path = `qc_inspections/${inspectionId}`;
   try {
-    await updateDoc(doc(db, 'qc_inspections', inspectionId), {
+    await vsUpdate(['qc_inspections', inspectionId], {
       status,
       reportRef: clampString(reportRef, 120),
       defectSummary: clampString(defectSummary, 600),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1033,61 +1115,50 @@ export async function advanceEscrowOrder(
 ): Promise<void> {
   const path = `orders/${order.id}`;
   try {
-    const ref = doc(db, 'orders', order.id);
     if (action.type === 'fund_full') {
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: 'escrow_funded',
         escrowStatus: 'held_in_vault',
         depositPaidUsd: order.totalUsd,
         balancePaidUsd: 0,
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'fund_30_deposit') {
       const dep30 = Number((order.totalUsd * 0.3).toFixed(2));
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: 'escrow_funded',
         escrowStatus: 'partial_30_held',
         depositPaidUsd: dep30,
         balancePaidUsd: 0,
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'fund_70_balance') {
       const bal70 = Number((order.totalUsd - (order.depositPaidUsd || order.totalUsd * 0.3)).toFixed(2));
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         escrowStatus: 'held_in_vault',
         balancePaidUsd: Math.max(0, bal70),
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'start_production') {
-      await updateDoc(ref, {
-        status: 'in_production',
-        updatedAt: serverTimestamp(),
-      });
+      await vsUpdate(['orders', order.id], { status: 'in_production' });
     } else if (action.type === 'ship') {
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: 'shipped',
         trackingNumber: clampString(action.trackingNumber, 100),
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'confirm_release') {
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: 'completed',
         escrowStatus: 'released_to_supplier',
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'dispute') {
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: 'disputed',
         escrowStatus: 'dispute_hold',
         disputeReason: clampString(action.reason, 500),
-        updatedAt: serverTimestamp(),
       });
     } else if (action.type === 'admin_resolve') {
-      await updateDoc(ref, {
+      await vsUpdate(['orders', order.id], {
         status: action.resolution,
         escrowStatus:
           action.resolution === 'completed' ? 'released_to_supplier' : 'refunded_to_buyer',
-        updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
@@ -1108,7 +1179,7 @@ export async function createTradeInquiry(input: {
   subject: string;
   message: string;
 }): Promise<TradeInquiry> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('inq');
   const record: TradeInquiry = {
@@ -1127,11 +1198,7 @@ export async function createTradeInquiry(input: {
   };
 
   try {
-    await setDoc(doc(db, 'inquiries', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['inquiries', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `inquiries/${id}`);
@@ -1141,10 +1208,9 @@ export async function createTradeInquiry(input: {
 export async function replyToInquiry(inquiryId: string, reply: string): Promise<void> {
   const path = `inquiries/${inquiryId}`;
   try {
-    await updateDoc(doc(db, 'inquiries', inquiryId), {
+    await vsUpdate(['inquiries', inquiryId], {
       supplierReply: clampString(reply, 1200),
       status: 'replied',
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1156,6 +1222,14 @@ export function subscribeToInquiryMessages(
   onMessages: (msgs: InquiryMessage[]) => void,
 ): () => void {
   const path = `inquiries/${inquiryId}/messages`;
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<InquiryMessage>(
+      ['inquiries', inquiryId, 'messages'],
+      { orderBy: [{ field: 'createdAt', direction: 'asc' }], limit: 50 },
+      onMessages,
+      (error) => console.warn('Inquiry messages subscription warning:', error),
+    );
+  }
   const q = query(
     collection(db, 'inquiries', inquiryId, 'messages'),
     orderBy('createdAt', 'asc'),
@@ -1180,13 +1254,13 @@ export async function sendInquiryMessage(input: {
   offerUnitPriceUsd?: number;
   offerQty?: number;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('msg');
   const path = `inquiries/${input.inquiryId}/messages/${id}`;
 
   try {
-    await setDoc(doc(db, 'inquiries', input.inquiryId, 'messages', id), {
+    await vsSet(['inquiries', input.inquiryId, 'messages', id], {
       id,
       inquiryId: input.inquiryId,
       senderUid: uid,
@@ -1195,7 +1269,6 @@ export async function sendInquiryMessage(input: {
       body: clampString(input.body, 1200),
       offerUnitPriceUsd: Math.max(0, Number(input.offerUnitPriceUsd) || 0),
       offerQty: Math.max(0, Number(input.offerQty) || 0),
-      createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1214,7 +1287,7 @@ export async function bookFactoryTour(input: {
   focusArea: TourFocusArea;
   notes: string;
 }): Promise<FactoryTour> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('tour');
   const path = `factory_tours/${id}`;
@@ -1236,11 +1309,7 @@ export async function bookFactoryTour(input: {
   };
 
   try {
-    await setDoc(doc(db, 'factory_tours', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['factory_tours', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1254,14 +1323,11 @@ export async function updateFactoryTour(
 ): Promise<void> {
   const path = `factory_tours/${tourId}`;
   try {
-    const payload: Record<string, unknown> = {
-      status,
-      updatedAt: serverTimestamp(),
-    };
+    const payload: Record<string, unknown> = { status };
     if (typeof meetingCode === 'string') {
       payload.meetingCode = clampString(meetingCode, 160);
     }
-    await updateDoc(doc(db, 'factory_tours', tourId), payload);
+    await vsUpdate(['factory_tours', tourId], payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1271,7 +1337,7 @@ export async function updateFactoryTour(
 // Group-Buy MOQ Pools & Dropshipping Sync
 // =========================================================================
 export async function createGroupBuyPool(product: ProductListing, initialQty: number): Promise<GroupBuyPool> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('gb');
   const path = `group_buys/${id}`;
@@ -1295,11 +1361,7 @@ export async function createGroupBuyPool(product: ProductListing, initialQty: nu
   };
 
   try {
-    await setDoc(doc(db, 'group_buys', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['group_buys', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1311,11 +1373,10 @@ export async function joinGroupBuyPool(pool: GroupBuyPool, addQty: number): Prom
   const nextQty = pool.pledgedQty + Math.max(1, addQty);
   const nextStatus = nextQty >= pool.targetMoq ? 'moq_reached' : 'open';
   try {
-    await updateDoc(doc(db, 'group_buys', pool.id), {
+    await vsUpdate(['group_buys', pool.id], {
       pledgedQty: nextQty,
       participantCount: pool.participantCount + 1,
       status: nextStatus,
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1327,7 +1388,7 @@ export async function saveDropshipListing(
   markupPct: number,
   storeChannel: DropshipChannel,
 ): Promise<DropshipListing> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Sign in required');
   const id = sanitizeId('ds');
   const path = `dropship_listings/${id}`;
@@ -1348,11 +1409,7 @@ export async function saveDropshipListing(
   };
 
   try {
-    await setDoc(doc(db, 'dropship_listings', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['dropship_listings', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1362,7 +1419,7 @@ export async function saveDropshipListing(
 export async function deleteDropshipListing(listingId: string): Promise<void> {
   const path = `dropship_listings/${listingId}`;
   try {
-    await deleteDoc(doc(db, 'dropship_listings', listingId));
+    await vsDelete(['dropship_listings', listingId]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1381,7 +1438,7 @@ export async function applyTradeCreditLine(input: {
   requestedLimitUsd: number;
   termDays: 30 | 60;
 }): Promise<TradeCreditLine> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để đăng ký hạn mức công nợ.');
   const path = `credit_lines/${uid}`;
   const reqLimit = Math.min(5000000, Math.max(1000, Math.round(Number(input.requestedLimitUsd) || 25000)));
@@ -1404,7 +1461,7 @@ export async function applyTradeCreditLine(input: {
 
   try {
     if (input.existingCredit) {
-      await updateDoc(doc(db, 'credit_lines', uid), {
+      await vsUpdate(['credit_lines', uid], {
         companyName: record.companyName,
         country: record.country,
         taxId: record.taxId,
@@ -1414,14 +1471,9 @@ export async function applyTradeCreditLine(input: {
         status: 'pending',
         approvedLimitUsd: 0,
         usedLimitUsd: 0,
-        updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(doc(db, 'credit_lines', uid), {
-        ...record,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await vsSet(['credit_lines', uid], { ...record });
     }
     return record;
   } catch (error) {
@@ -1436,10 +1488,7 @@ export async function drawTradeCredit(creditLine: TradeCreditLine, amountUsd: nu
     throw new Error('Giá trị đơn hàng vượt quá hạn mức công nợ khả dụng.');
   }
   try {
-    await updateDoc(doc(db, 'credit_lines', creditLine.id), {
-      usedLimitUsd: nextUsed,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['credit_lines', creditLine.id], { usedLimitUsd: nextUsed });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1457,13 +1506,12 @@ export async function reviewTradeCreditAsAdmin(
 ): Promise<void> {
   const path = `credit_lines/${creditId}`;
   try {
-    await updateDoc(doc(db, 'credit_lines', creditId), {
+    await vsUpdate(['credit_lines', creditId], {
       approvedLimitUsd: Math.min(5000000, Math.max(0, Math.round(input.approvedLimitUsd))),
       usedLimitUsd: Math.min(5000000, Math.max(0, Number(input.usedLimitUsd.toFixed(2)))),
       termDays: input.termDays,
       status: input.status,
       reviewNotes: clampString(input.reviewNotes, 400),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1480,7 +1528,7 @@ export async function saveSupplierToWatchlist(input: {
   priceAlertEnabled?: boolean;
   targetFobUsd?: number;
 }): Promise<SupplierWatchlistItem> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để lưu nhà cung cấp vào sổ tay.');
   const id = sanitizeId('wl');
   const path = `supplier_watchlist/${id}`;
@@ -1499,11 +1547,7 @@ export async function saveSupplierToWatchlist(input: {
   };
 
   try {
-    await setDoc(doc(db, 'supplier_watchlist', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['supplier_watchlist', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1521,12 +1565,11 @@ export async function updateSupplierWatchlistItem(
 ): Promise<void> {
   const path = `supplier_watchlist/${watchId}`;
   try {
-    await updateDoc(doc(db, 'supplier_watchlist', watchId), {
+    await vsUpdate(['supplier_watchlist', watchId], {
       tag: patch.tag,
       privateNotes: clampString(patch.privateNotes, 600),
       priceAlertEnabled: Boolean(patch.priceAlertEnabled),
       targetFobUsd: Math.max(0, Number(patch.targetFobUsd) || 0),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1536,7 +1579,7 @@ export async function updateSupplierWatchlistItem(
 export async function removeSupplierWatchlistItem(watchId: string): Promise<void> {
   const path = `supplier_watchlist/${watchId}`;
   try {
-    await deleteDoc(doc(db, 'supplier_watchlist', watchId));
+    await vsDelete(['supplier_watchlist', watchId]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1567,36 +1610,83 @@ export async function fetchWorkspaceData(uid: string, isAdmin: boolean): Promise
   myWatchlist: SupplierWatchlistItem[];
   allUsers: UserProfile[];
 }> {
+  if (!isUsingSupabase() && auth.currentUser?.uid !== uid) {
+    return {
+      myBuyerOrders: [],
+      mySupplierOrders: [],
+      allOrders: [],
+      mySuppliers: [],
+      allSuppliers: [],
+      myProducts: [],
+      allProducts: [],
+      myRfqs: [],
+      myBuyerInquiries: [],
+      mySupplierInquiries: [],
+      myBuyerTours: [],
+      mySupplierTours: [],
+      myBuyerQc: [],
+      mySupplierQc: [],
+      allQc: [],
+      myDropshipListings: [],
+      myCreditLine: null,
+      allCreditLines: [],
+      myWatchlist: [],
+      allUsers: [],
+    };
+  }
+
+  const safeWorkspaceQuery = async <T,>(
+    pathSegments: string[],
+    options: DbQueryOptions,
+    fbQuery: ReturnType<typeof query>,
+  ): Promise<T[]> => {
+    try {
+      return await vsQuery<T>(pathSegments, options, fbQuery);
+    } catch (error) {
+      if (isUsingSupabase()) {
+        console.error('Workspace Supabase query error:', pathSegments.join('/'), error);
+      } else {
+        try {
+          handleFirestoreError(error, OperationType.LIST, pathSegments.join('/'));
+        } catch {
+          // Structured FirestoreErrorInfo already logged inside handleFirestoreError;
+          // degrade gracefully for this collection so the rest of the workspace loads.
+        }
+      }
+      return [];
+    }
+  };
+
   const [
-    buyerOrdersSnap,
-    supplierOrdersSnap,
-    mySupSnap,
-    myProdSnap,
-    myRfqSnap,
-    buyerInqSnap,
-    supInqSnap,
-    buyerTourSnap,
-    supTourSnap,
-    buyerQcSnap,
-    supQcSnap,
-    dropshipSnap,
-    myCreditSnap,
-    myWatchlistSnap,
+    myBuyerOrders,
+    mySupplierOrders,
+    mySuppliers,
+    myProducts,
+    myRfqs,
+    myBuyerInquiries,
+    mySupplierInquiries,
+    myBuyerTours,
+    mySupplierTours,
+    myBuyerQc,
+    mySupplierQc,
+    myDropshipListings,
+    myCreditRows,
+    myWatchlist,
   ] = await Promise.all([
-    getDocs(query(collection(db, 'orders'), where('buyerUid', '==', uid), limit(40))),
-    getDocs(query(collection(db, 'orders'), where('supplierOwnerUid', '==', uid), limit(40))),
-    getDocs(query(collection(db, 'suppliers'), where('ownerUid', '==', uid), limit(20))),
-    getDocs(query(collection(db, 'products'), where('supplierOwnerUid', '==', uid), limit(50))),
-    getDocs(query(collection(db, 'rfqs'), where('buyerUid', '==', uid), limit(30))),
-    getDocs(query(collection(db, 'inquiries'), where('buyerUid', '==', uid), limit(30))),
-    getDocs(query(collection(db, 'inquiries'), where('supplierOwnerUid', '==', uid), limit(30))),
-    getDocs(query(collection(db, 'factory_tours'), where('buyerUid', '==', uid), limit(25))),
-    getDocs(query(collection(db, 'factory_tours'), where('supplierOwnerUid', '==', uid), limit(25))),
-    getDocs(query(collection(db, 'qc_inspections'), where('buyerUid', '==', uid), limit(30))),
-    getDocs(query(collection(db, 'qc_inspections'), where('supplierOwnerUid', '==', uid), limit(30))),
-    getDocs(query(collection(db, 'dropship_listings'), where('resellerUid', '==', uid), limit(40))),
-    getDocs(query(collection(db, 'credit_lines'), where('buyerUid', '==', uid), limit(1))),
-    getDocs(query(collection(db, 'supplier_watchlist'), where('buyerUid', '==', uid), limit(40))),
+    safeWorkspaceQuery<EscrowOrder>(['orders'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 40 }, query(collection(db, 'orders'), where('buyerUid', '==', uid), limit(40))),
+    safeWorkspaceQuery<EscrowOrder>(['orders'], { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 40 }, query(collection(db, 'orders'), where('supplierOwnerUid', '==', uid), limit(40))),
+    safeWorkspaceQuery<SupplierStorefront>(['suppliers'], { filters: [{ field: 'ownerUid', op: '==', value: uid }], limit: 20 }, query(collection(db, 'suppliers'), where('ownerUid', '==', uid), limit(20))),
+    safeWorkspaceQuery<ProductListing>(['products'], { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 50 }, query(collection(db, 'products'), where('supplierOwnerUid', '==', uid), limit(50))),
+    safeWorkspaceQuery<RfqRequest>(['rfqs'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 30 }, query(collection(db, 'rfqs'), where('buyerUid', '==', uid), limit(30))),
+    safeWorkspaceQuery<TradeInquiry>(['inquiries'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 30 }, query(collection(db, 'inquiries'), where('buyerUid', '==', uid), limit(30))),
+    safeWorkspaceQuery<TradeInquiry>(['inquiries'], { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 30 }, query(collection(db, 'inquiries'), where('supplierOwnerUid', '==', uid), limit(30))),
+    safeWorkspaceQuery<FactoryTour>(['factory_tours'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 25 }, query(collection(db, 'factory_tours'), where('buyerUid', '==', uid), limit(25))),
+    safeWorkspaceQuery<FactoryTour>(['factory_tours'], { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 25 }, query(collection(db, 'factory_tours'), where('supplierOwnerUid', '==', uid), limit(25))),
+    safeWorkspaceQuery<QcInspection>(['qc_inspections'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 30 }, query(collection(db, 'qc_inspections'), where('buyerUid', '==', uid), limit(30))),
+    safeWorkspaceQuery<QcInspection>(['qc_inspections'], { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 30 }, query(collection(db, 'qc_inspections'), where('supplierOwnerUid', '==', uid), limit(30))),
+    safeWorkspaceQuery<DropshipListing>(['dropship_listings'], { filters: [{ field: 'resellerUid', op: '==', value: uid }], limit: 40 }, query(collection(db, 'dropship_listings'), where('resellerUid', '==', uid), limit(40))),
+    safeWorkspaceQuery<TradeCreditLine>(['credit_lines'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 1 }, query(collection(db, 'credit_lines'), where('buyerUid', '==', uid), limit(1))),
+    safeWorkspaceQuery<SupplierWatchlistItem>(['supplier_watchlist'], { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 40 }, query(collection(db, 'supplier_watchlist'), where('buyerUid', '==', uid), limit(40))),
   ]);
 
   let allOrders: EscrowOrder[] = [];
@@ -1607,42 +1697,36 @@ export async function fetchWorkspaceData(uid: string, isAdmin: boolean): Promise
   let allCreditLines: TradeCreditLine[] = [];
 
   if (isAdmin) {
-    const [aOrd, aSup, aProd, aUsr, aQc, aCred] = await Promise.all([
-      getDocs(query(collection(db, 'orders'), limit(60))),
-      getDocs(query(collection(db, 'suppliers'), limit(60))),
-      getDocs(query(collection(db, 'products'), limit(60))),
-      getDocs(query(collection(db, 'users'), limit(60))),
-      getDocs(query(collection(db, 'qc_inspections'), limit(60))),
-      getDocs(query(collection(db, 'credit_lines'), limit(60))),
+    [allOrders, allSuppliers, allProducts, allUsers, allQc, allCreditLines] = await Promise.all([
+      safeWorkspaceQuery<EscrowOrder>(['orders'], { limit: 60 }, query(collection(db, 'orders'), limit(60))),
+      safeWorkspaceQuery<SupplierStorefront>(['suppliers'], { limit: 60 }, query(collection(db, 'suppliers'), limit(60))),
+      safeWorkspaceQuery<ProductListing>(['products'], { limit: 60 }, query(collection(db, 'products'), limit(60))),
+      safeWorkspaceQuery<UserProfile>(['users'], { limit: 60 }, query(collection(db, 'users'), limit(60))),
+      safeWorkspaceQuery<QcInspection>(['qc_inspections'], { limit: 60 }, query(collection(db, 'qc_inspections'), limit(60))),
+      safeWorkspaceQuery<TradeCreditLine>(['credit_lines'], { limit: 60 }, query(collection(db, 'credit_lines'), limit(60))),
     ]);
-    allOrders = aOrd.docs.map((d) => d.data() as EscrowOrder);
-    allSuppliers = aSup.docs.map((d) => d.data() as SupplierStorefront);
-    allProducts = aProd.docs.map((d) => d.data() as ProductListing);
-    allUsers = aUsr.docs.map((d) => d.data() as UserProfile);
-    allQc = aQc.docs.map((d) => d.data() as QcInspection);
-    allCreditLines = aCred.docs.map((d) => d.data() as TradeCreditLine);
   }
 
   return {
-    myBuyerOrders: buyerOrdersSnap.docs.map((d) => d.data() as EscrowOrder),
-    mySupplierOrders: supplierOrdersSnap.docs.map((d) => d.data() as EscrowOrder),
+    myBuyerOrders,
+    mySupplierOrders,
     allOrders,
-    mySuppliers: mySupSnap.docs.map((d) => d.data() as SupplierStorefront),
+    mySuppliers,
     allSuppliers,
-    myProducts: myProdSnap.docs.map((d) => d.data() as ProductListing),
+    myProducts,
     allProducts,
-    myRfqs: myRfqSnap.docs.map((d) => d.data() as RfqRequest),
-    myBuyerInquiries: buyerInqSnap.docs.map((d) => d.data() as TradeInquiry),
-    mySupplierInquiries: supInqSnap.docs.map((d) => d.data() as TradeInquiry),
-    myBuyerTours: buyerTourSnap.docs.map((d) => d.data() as FactoryTour),
-    mySupplierTours: supTourSnap.docs.map((d) => d.data() as FactoryTour),
-    myBuyerQc: buyerQcSnap.docs.map((d) => d.data() as QcInspection),
-    mySupplierQc: supQcSnap.docs.map((d) => d.data() as QcInspection),
+    myRfqs,
+    myBuyerInquiries,
+    mySupplierInquiries,
+    myBuyerTours,
+    mySupplierTours,
+    myBuyerQc,
+    mySupplierQc,
     allQc,
-    myDropshipListings: dropshipSnap.docs.map((d) => d.data() as DropshipListing),
-    myCreditLine: myCreditSnap.docs[0] ? (myCreditSnap.docs[0].data() as TradeCreditLine) : null,
+    myDropshipListings,
+    myCreditLine: myCreditRows[0] ?? null,
     allCreditLines,
-    myWatchlist: myWatchlistSnap.docs.map((d) => d.data() as SupplierWatchlistItem),
+    myWatchlist,
     allUsers,
   };
 }
@@ -1651,23 +1735,19 @@ export async function updateUserRoleAsAdmin(
   targetUser: UserProfile,
   newRole: UserRole,
 ): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) return;
   try {
-    await updateDoc(doc(db, 'users', targetUser.uid), {
-      role: newRole,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['users', targetUser.uid], { role: newRole });
     if (newRole === 'admin') {
-      await setDoc(doc(db, 'admins', targetUser.uid), {
+      await vsSet(['admins', targetUser.uid], {
         uid: targetUser.uid,
         email: targetUser.email,
         grantedBy: uid,
-        createdAt: serverTimestamp(),
       });
     } else if (targetUser.uid !== uid) {
       try {
-        await deleteDoc(doc(db, 'admins', targetUser.uid));
+        await vsDelete(['admins', targetUser.uid]);
       } catch {
         // Admin record might not exist
       }
@@ -1688,17 +1768,15 @@ export async function dispatchRfqMatchesToSuppliers(
     reasons: string[];
   }>,
 ): Promise<RfqSupplierMatch[]> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid || matches.length === 0) return [];
 
-  const batch = writeBatch(db);
   const records: RfqSupplierMatch[] = [];
-
   for (const m of matches.slice(0, 10)) {
     const cleanRfq = rfq.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
     const cleanSup = m.supplier.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
     const id = `match_${cleanRfq}_${cleanSup}`;
-    const record: RfqSupplierMatch = {
+    records.push({
       id,
       rfqId: rfq.id,
       rfqTitle: clampString(rfq.title, 200),
@@ -1718,16 +1796,24 @@ export async function dispatchRfqMatchesToSuppliers(
       matchReasons: m.reasons.slice(0, 6).map((r) => clampString(r, 120)),
       status: 'pushed',
       isRead: false,
-    };
-    records.push(record);
-    batch.set(doc(db, 'rfq_matches', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
     });
   }
 
   try {
+    if (isUsingSupabase()) {
+      for (const record of records) {
+        await sbUpsertDoc(['rfq_matches', record.id], { ...record });
+      }
+      return records;
+    }
+    const batch = writeBatch(db);
+    for (const record of records) {
+      batch.set(doc(db, 'rfq_matches', record.id), {
+        ...record,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
     return records;
   } catch (error) {
@@ -1744,6 +1830,32 @@ export function subscribeToIncomingRfqMatches(
   const seenIds = new Set<string>();
   let initialized = false;
 
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<RfqSupplierMatch>(
+      ['rfq_matches'],
+      isAdmin
+        ? { orderBy: [{ field: 'createdAt', direction: 'desc' }], limit: 40 }
+        : {
+            filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }],
+            orderBy: [{ field: 'createdAt', direction: 'desc' }],
+            limit: 30,
+          },
+      (list) => {
+        if (initialized && onNewAlert) {
+          for (const item of list) {
+            if (!seenIds.has(item.id) && !item.isRead) {
+              onNewAlert(item);
+            }
+          }
+        }
+        list.forEach((item) => seenIds.add(item.id));
+        initialized = true;
+        onMatches(list);
+      },
+      (err) => console.warn('RFQ matches subscription warning:', err),
+    );
+  }
+
   const q = isAdmin
     ? query(collection(db, 'rfq_matches'), limit(40))
     : query(collection(db, 'rfq_matches'), where('supplierOwnerUid', '==', uid), limit(30));
@@ -1752,7 +1864,6 @@ export function subscribeToIncomingRfqMatches(
     q,
     (snap) => {
       const list = snap.docs.map((d) => d.data() as RfqSupplierMatch);
-      // Sort newest first by createdAt seconds if available
       list.sort((a, b) => {
         const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds || 0;
         const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds || 0;
@@ -1789,11 +1900,7 @@ export async function markRfqMatchStatus(
 ): Promise<void> {
   const path = `rfq_matches/${matchId}`;
   try {
-    await updateDoc(doc(db, 'rfq_matches', matchId), {
-      status,
-      isRead,
-      updatedAt: serverTimestamp(),
-    });
+    await vsUpdate(['rfq_matches', matchId], { status, isRead });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1887,7 +1994,7 @@ export async function createReverseAuction(input: {
   durationMinutes: number;
   specsSummary: string;
 }): Promise<ReverseAuction> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để mở phiên đấu giá ngược.');
   const id = sanitizeId('auc');
   const ceiling = Number(Math.max(0.01, Number(input.startCeilingUsd) || 10).toFixed(2));
@@ -1916,11 +2023,7 @@ export async function createReverseAuction(input: {
   };
 
   try {
-    await setDoc(doc(db, 'reverse_auctions', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['reverse_auctions', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `reverse_auctions/${id}`);
@@ -1934,7 +2037,7 @@ export async function placeReverseAuctionBid(input: {
   leadTimeDays: number;
   notes: string;
 }): Promise<ReverseAuctionBid> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Vui lòng đăng nhập để tham gia hạ giá.');
   const nextPrice = Number(input.bidPriceUsd.toFixed(2));
   if (nextPrice <= 0 || nextPrice >= input.auction.currentBestUsd) {
@@ -1953,21 +2056,34 @@ export async function placeReverseAuctionBid(input: {
     notes: clampString(input.notes || '', 300),
   };
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'reverse_auctions', input.auction.id, 'bids', bidId), {
-    ...bidRecord,
-    createdAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'reverse_auctions', input.auction.id), {
-    currentBestUsd: nextPrice,
-    leadingSupplierId: input.supplier.id,
-    leadingSupplierOwnerUid: uid,
-    leadingSupplierName: clampString(input.supplier.companyName, 160),
-    bidCount: input.auction.bidCount + 1,
-    updatedAt: serverTimestamp(),
-  });
-
   try {
+    if (isUsingSupabase()) {
+      const result = await sbRpc<ReverseAuctionBid>('place_reverse_auction_bid', {
+        p_auction_id: input.auction.id,
+        p_bid_id: bidId,
+        p_supplier_id: input.supplier.id,
+        p_supplier_name: bidRecord.supplierName,
+        p_bid_price_usd: bidRecord.bidPriceUsd,
+        p_lead_time_days: bidRecord.leadTimeDays,
+        p_notes: bidRecord.notes,
+        p_app_env: ACTIVE_APP_ENV,
+      });
+      return result ?? bidRecord;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'reverse_auctions', input.auction.id, 'bids', bidId), {
+      ...bidRecord,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'reverse_auctions', input.auction.id), {
+      currentBestUsd: nextPrice,
+      leadingSupplierId: input.supplier.id,
+      leadingSupplierOwnerUid: uid,
+      leadingSupplierName: clampString(input.supplier.companyName, 160),
+      bidCount: input.auction.bidCount + 1,
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
     return bidRecord;
   } catch (error) {
@@ -1978,9 +2094,8 @@ export async function placeReverseAuctionBid(input: {
 export async function awardReverseAuction(auctionId: string): Promise<void> {
   const path = `reverse_auctions/${auctionId}`;
   try {
-    await updateDoc(doc(db, 'reverse_auctions', auctionId), {
+    await vsUpdate(['reverse_auctions', auctionId], {
       status: 'awarded',
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1990,6 +2105,19 @@ export async function awardReverseAuction(auctionId: string): Promise<void> {
 export function subscribeToReverseAuctions(
   onUpdate: (items: ReverseAuction[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<ReverseAuction>(
+      ['reverse_auctions'],
+      { limit: 25 },
+      (liveItems) => {
+        const sorted = [...liveItems].sort((a, b) => b.endsAtMs - a.endsAtMs);
+        onUpdate(sorted);
+      },
+      (err) => {
+        console.warn('Reverse auctions subscription warning:', err);
+      },
+    );
+  }
   const q = query(collection(db, 'reverse_auctions'), limit(25));
   return onSnapshot(
     q,
@@ -2008,6 +2136,16 @@ export function subscribeToAuctionBids(
   auctionId: string,
   onBids: (bids: ReverseAuctionBid[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<ReverseAuctionBid>(
+      ['reverse_auctions', auctionId, 'bids'],
+      { orderBy: [{ field: 'createdAt', direction: 'desc' }], limit: 20 },
+      onBids,
+      (err) => {
+        console.warn('Auction bids subscription warning:', err);
+      },
+    );
+  }
   const q = query(
     collection(db, 'reverse_auctions', auctionId, 'bids'),
     orderBy('createdAt', 'desc'),
@@ -2089,6 +2227,16 @@ export function getDemoLclPools(): LclConsolidationPool[] {
 export function subscribeToLclPools(
   onUpdate: (items: LclConsolidationPool[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<LclConsolidationPool>(
+      ['lcl_pools'],
+      { limit: 25 },
+      onUpdate,
+      (err) => {
+        console.warn('LCL pools subscription warning:', err);
+      },
+    );
+  }
   const q = query(collection(db, 'lcl_pools'), limit(25));
   return onSnapshot(
     q,
@@ -2112,7 +2260,7 @@ export async function createLclPool(input: {
   transitDays: number;
   vesselName: string;
 }): Promise<LclConsolidationPool> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `lcl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2142,11 +2290,7 @@ export async function createLclPool(input: {
   };
 
   try {
-    await setDoc(doc(db, 'lcl_pools', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['lcl_pools', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `lcl_pools/${id}`);
@@ -2160,7 +2304,7 @@ export async function bookLclSlot(input: {
   hsCode: string;
   cbm: number;
 }): Promise<LclSlotBooking> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
   if (input.pool.isDemo) {
     throw new Error('Hãy mở chuyến ghép container mới hoặc chọn chuyến trực tiếp để đặt chỗ.');
@@ -2197,20 +2341,32 @@ export async function bookLclSlot(input: {
     estimatedFreightUsd: Number((cbm * nextSharedRate).toFixed(2)),
   };
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'lcl_pools', input.pool.id, 'bookings', bookingId), {
-    ...booking,
-    createdAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'lcl_pools', input.pool.id), {
-    bookedCbm: nextBooked,
-    participantCount: input.pool.participantCount + 1,
-    sharedRatePerCbmUsd: nextSharedRate,
-    status: nextStatus,
-    updatedAt: serverTimestamp(),
-  });
-
   try {
+    if (isUsingSupabase()) {
+      const result = await sbRpc<LclSlotBooking>('book_lcl_slot', {
+        p_pool_id: input.pool.id,
+        p_booking_id: bookingId,
+        p_buyer_name: booking.buyerName,
+        p_cargo_summary: booking.cargoSummary,
+        p_hs_code: booking.hsCode,
+        p_cbm: booking.cbm,
+        p_app_env: ACTIVE_APP_ENV,
+      });
+      return result ?? booking;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'lcl_pools', input.pool.id, 'bookings', bookingId), {
+      ...booking,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'lcl_pools', input.pool.id), {
+      bookedCbm: nextBooked,
+      participantCount: input.pool.participantCount + 1,
+      sharedRatePerCbmUsd: nextSharedRate,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
     return booking;
   } catch (error) {
@@ -2277,6 +2433,16 @@ export function getDemoPassports(): DigitalProductPassport[] {
 export function subscribeToProductPassports(
   onUpdate: (items: DigitalProductPassport[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<DigitalProductPassport>(
+      ['product_passports'],
+      { limit: 30 },
+      onUpdate,
+      (err) => {
+        console.warn('Product passports subscription warning:', err);
+      },
+    );
+  }
   const q = query(collection(db, 'product_passports'), limit(30));
   return onSnapshot(
     q,
@@ -2304,7 +2470,7 @@ export async function createProductPassport(input: {
   certifications: string[];
   traceSteps: string[];
 }): Promise<DigitalProductPassport> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `dpp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2330,11 +2496,7 @@ export async function createProductPassport(input: {
   };
 
   try {
-    await setDoc(doc(db, 'product_passports', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['product_passports', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `product_passports/${id}`);
@@ -2432,6 +2594,16 @@ export function getDemoBondedStock(): BondedWarehouseStock[] {
 export function subscribeToBondedStock(
   onUpdate: (items: BondedWarehouseStock[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<BondedWarehouseStock>(
+      ['bonded_inventory'],
+      { limit: 30 },
+      onUpdate,
+      (err) => {
+        console.warn('Bonded inventory subscription warning:', err);
+      },
+    );
+  }
   const q = query(collection(db, 'bonded_inventory'), limit(30));
   return onSnapshot(
     q,
@@ -2457,7 +2629,7 @@ export async function consignBondedStock(input: {
   unit: string;
   hsCode: string;
 }): Promise<BondedWarehouseStock> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `bond_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2483,11 +2655,7 @@ export async function consignBondedStock(input: {
   };
 
   try {
-    await setDoc(doc(db, 'bonded_inventory', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['bonded_inventory', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `bonded_inventory/${id}`);
@@ -2503,10 +2671,9 @@ export async function reserveBondedStock(
   const nextStatus: BondedWarehouseStock['status'] =
     nextUnits === 0 ? 'out_of_stock' : nextUnits < 100 ? 'low_stock' : 'in_stock';
   try {
-    await updateDoc(doc(db, 'bonded_inventory', item.id), {
+    await vsUpdate(['bonded_inventory', item.id], {
       availableUnits: nextUnits,
       status: nextStatus,
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `bonded_inventory/${item.id}`);
@@ -2568,6 +2735,18 @@ export function subscribeToInvoiceFactorings(
   isAdmin: boolean,
   onUpdate: (items: InvoiceFactoringRequest[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<InvoiceFactoringRequest>(
+      ['invoice_factorings'],
+      isAdmin
+        ? { limit: 50 }
+        : { filters: [{ field: 'supplierOwnerUid', op: '==', value: uid }], limit: 30 },
+      onUpdate,
+      (err) => {
+        console.warn('Invoice factoring subscription warning:', err);
+      },
+    );
+  }
   const q = isAdmin
     ? query(collection(db, 'invoice_factorings'), limit(50))
     : query(
@@ -2599,7 +2778,7 @@ export async function createInvoiceFactoringRequest(input: {
   blTrackingRef: string;
   qcPassed: boolean;
 }): Promise<InvoiceFactoringRequest> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `fac_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2632,11 +2811,7 @@ export async function createInvoiceFactoringRequest(input: {
   };
 
   try {
-    await setDoc(doc(db, 'invoice_factorings', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['invoice_factorings', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `invoice_factorings/${id}`);
@@ -2649,10 +2824,9 @@ export async function reviewInvoiceFactoringAsAdmin(
   reviewNotes: string,
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'invoice_factorings', factoringId), {
+    await vsUpdate(['invoice_factorings', factoringId], {
       status,
       reviewNotes: clampString(reviewNotes, 500),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `invoice_factorings/${factoringId}`);
@@ -2716,6 +2890,18 @@ export function subscribeToBlanketContracts(
   isAdmin: boolean,
   onUpdate: (items: BlanketContract[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<BlanketContract>(
+      ['blanket_orders'],
+      isAdmin
+        ? { limit: 40 }
+        : { filters: [{ field: 'buyerUid', op: '==', value: uid }], limit: 30 },
+      onUpdate,
+      (err) => {
+        console.warn('Blanket contracts subscription warning:', err);
+      },
+    );
+  }
   const q = isAdmin
     ? query(collection(db, 'blanket_orders'), limit(40))
     : query(collection(db, 'blanket_orders'), where('buyerUid', '==', uid), limit(30));
@@ -2745,7 +2931,7 @@ export async function createBlanketContract(input: {
   destinationPort: string;
   nextShipmentDate: string;
 }): Promise<BlanketContract> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `bpo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2776,11 +2962,7 @@ export async function createBlanketContract(input: {
   };
 
   try {
-    await setDoc(doc(db, 'blanket_orders', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['blanket_orders', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `blanket_orders/${id}`);
@@ -2799,11 +2981,10 @@ export async function releaseNextBlanketTranche(contract: BlanketContract): Prom
     : curDate.toISOString().slice(0, 10);
 
   try {
-    await updateDoc(doc(db, 'blanket_orders', contract.id), {
+    await vsUpdate(['blanket_orders', contract.id], {
       releasedShipments: nextCount,
       nextShipmentDate: nextDateStr,
       status: nextStatus,
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `blanket_orders/${contract.id}`);
@@ -2905,6 +3086,16 @@ export function getDemoComplianceCerts(): FactoryComplianceCert[] {
 export function subscribeToComplianceCerts(
   onUpdate: (items: FactoryComplianceCert[]) => void,
 ): () => void {
+  if (isUsingSupabase()) {
+    return sbSubscribeQuery<FactoryComplianceCert>(
+      ['compliance_certs'],
+      { limit: 50 },
+      onUpdate,
+      (err) => {
+        console.warn('Compliance certs subscription warning:', err);
+      },
+    );
+  }
   const q = query(collection(db, 'compliance_certs'), limit(50));
   return onSnapshot(
     q,
@@ -2927,7 +3118,7 @@ export async function registerComplianceCert(input: {
   expiryDate: string;
   isAdmin: boolean;
 }): Promise<FactoryComplianceCert> {
-  const uid = auth.currentUser?.uid;
+  const uid = getActiveUid();
   if (!uid) throw new Error('Authentication required');
 
   const id = `cert_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2946,11 +3137,7 @@ export async function registerComplianceCert(input: {
   };
 
   try {
-    await setDoc(doc(db, 'compliance_certs', id), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await vsSet(['compliance_certs', id], { ...record });
     return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `compliance_certs/${id}`);
@@ -2964,11 +3151,10 @@ export async function renewComplianceCert(
   nextExpiryDate: string,
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'compliance_certs', certId), {
+    await vsUpdate(['compliance_certs', certId], {
       certNumber: clampString(nextCertNumber, 80),
       issueDate: clampString(nextIssueDate, 40),
       expiryDate: clampString(nextExpiryDate, 40),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `compliance_certs/${certId}`);
