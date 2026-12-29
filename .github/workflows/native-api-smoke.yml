@@ -1,0 +1,32 @@
+name: Native Node API Entry Point Smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-node-api:
+    name: Native Node ${{ matrix.node }} API HTTP smoke
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    env:
+      AI_ENABLED: 'false'
+      REAL_PAYMENTS_ENABLED: 'false'
+      REAL_ESCROW_ENABLED: 'false'
+      REAL_FACTORING_ENABLED: 'false'
+      REAL_CREDIT_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Test real handler imports and HTTP behavior (no transpiler or bundler)
+        run: node --version && node --experimental-strip-types --test tests/native-api/health-version.test.mjs
