@@ -15,6 +15,10 @@ Canonical template lives in [`.env.example`](../.env.example). **Never commit re
 - **TIM Ecosystem Endpoints & Keys**: `*_BASE_URL` and `*_API_KEY` for each adapter above
 
 ## Client-Side Public Configuration (`VITE_*` — visible in browser bundle)
-- `VITE_APP_ENV`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_FIRESTORE_DB_ID`
+- `VITE_APP_ENV` and `VITE_FIREBASE_CONFIG_MODE` must both be `production` when using the separate Production Firebase. Apply only to Vercel Production, not Preview.
+- Required: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_FIRESTORE_DB_ID` (explicitly `(default)` for TIM's new project).
+- Optional public metadata: `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MEASUREMENT_ID`. Configuring a bucket name does not prove Storage is provisioned.
+- Keep `FIREBASE_WEB_API_KEY` aligned with the same public Web API key for server token verification; do not confuse it with private Admin SDK credentials.
+- Build validation rejects partial/mixed production configurations and refuses the old AIS project. Old demo and emulator paths remain separate. No automatic demo catalog seeding in Production.
 - `VITE_GOOGLE_MAPS_API_KEY` (HTTP-referrer restricted), `VITE_ANALYTICS_ID`, `VITE_ANALYTICS_HOST`
 - Non-sensitive UI hints: `VITE_FLAG_*` (never authoritative for paid or commercial activation)

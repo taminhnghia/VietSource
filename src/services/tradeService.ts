@@ -13,7 +13,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { auth, db, isProductionFirebase } from '../lib/firebase';
 import { clampString, handleFirestoreError, OperationType, sanitizeId } from '../lib/firestoreError';
 import { DEMO_PRODUCTS, DEMO_RFQS, DEMO_SUPPLIERS, PRODUCT_IMAGES } from '../data/seedCatalog';
 import {
@@ -164,6 +164,17 @@ export async function fetchPublicCatalog(): Promise<{
     console.warn('Public group buys fetch skipped/fallback:', err);
   }
 
+  // Production never backfills empty or inaccessible public collections with demo records.
+  if (isProductionFirebase) {
+    return {
+      suppliers: liveSuppliers.filter((record) => !record.isDemo),
+      products: liveProducts.filter((record) => !record.isDemo),
+      rfqs: liveRfqs.filter((record) => !record.isDemo),
+      groupBuys: liveGroupBuys.filter((record) => !record.isDemo),
+      hasLiveSuppliers: liveSuppliers.some((record) => !record.isDemo),
+    };
+  }
+
   const liveSupIds = new Set(liveSuppliers.map((s) => s.id));
   const mergedSuppliers = [
     ...liveSuppliers,
@@ -195,6 +206,9 @@ export async function fetchPublicCatalog(): Promise<{
 }
 
 export async function seedCatalogAsAdmin(): Promise<void> {
+  if (isProductionFirebase) {
+    throw new Error('Demo catalog seeding is disabled in Production.');
+  }
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in required');
 

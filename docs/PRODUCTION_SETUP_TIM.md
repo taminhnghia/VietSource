@@ -15,8 +15,8 @@ This guide groups all **21 platform services and operational items** into four p
 |---|---------|-------------|-------------------|--------------------------|
 | 1 | **GitHub Repository & Actions** | Free | `GITHUB_TOKEN` (automatic) | Sync the latest workspace changes (including the `Enterprise OS` auth E2E fix) to `main` and confirm all 4/4 CI jobs turn green. |
 | 2 | **Vercel Hosting & Serverless API** | Hobby (Free) | `VITE_APP_ENV=demo` (or `production` with sandbox flags), `AI_ENABLED=false`, `AI_ALLOW_ANONYMOUS=false` | Confirm production branch is `main`, auto-deploy is active, and verify `/api/health` and `/api/version` match `4.8.0` / `v5.9.0-rc.1`. |
-| 3 | **Firebase Hosting / Auth / Google Sign-In** | Spark (Free) | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Verify `vietsource.vercel.app` is listed under Firebase Authentication → Settings → Authorized domains. Keep email verification enforced. |
-| 4 | **Cloud Firestore Database** | Spark (Free) | Database ID: `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692` | Confirm deployed `firestore.rules` and `firestore.indexes.json` match the latest `main` branch. |
+| 3 | **Firebase Hosting / Auth / Google Sign-In** | Spark (Free) | `VITE_FIREBASE_CONFIG_MODE`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID` | Verify `vietsource.vercel.app` is listed under Firebase Authentication → Settings → Authorized domains. Keep email verification enforced. |
+| 4 | **Cloud Firestore Database** | Spark (Free) | Project: `vietsource-production`; Database ID: `(default)` | Confirm deployed `firestore.rules` and `firestore.indexes.json` match the latest `main` branch. |
 | 5 | **Super Admin Account** | Included | `taminhnghia.com@gmail.com` (verified) | Keep Google 2FA / passkey enabled on `taminhnghia.com@gmail.com`. |
 | 6 | **SEO, PWA & Static Assets** | Included | `public/robots.txt`, `public/sitemap.xml`, `manifest.webmanifest`, `sw.js` | Verify custom domain redirects cleanly to HTTPS once attached. |
 

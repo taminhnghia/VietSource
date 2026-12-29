@@ -50,12 +50,12 @@ export const PRODUCTION_SETUP_STEPS: SetupWizardStepDef[] = [
     viTitle: 'Bước 2: Cơ sở dữ liệu & Xác thực',
     enTitle: 'Step 2: Database & Authentication',
     viChecklist: [
-      'Kiểm tra Firestore Named Database ID khớp firebase-applet-config.json.',
+      'Xác nhận biến VITE_FIREBASE_CONFIG_MODE=production và ID Firestore khớp dự án Production riêng; dùng (default) nếu đã tạo database mặc định.',
       'Bật Google Sign-In và thêm domain chính thức vào Authorized Domains.',
       'Triển khai firestore.rules mới nhất (bao gồm atomic org + owner writeBatch).',
     ],
     enChecklist: [
-      'Confirm Firestore named database ID matches firebase-applet-config.json.',
+      'Confirm VITE_FIREBASE_CONFIG_MODE=production and the database ID matches the separate production project; use (default) for a default database.',
       'Enable Google Sign-In and add the live domain to Authorized Domains.',
       'Deploy latest firestore.rules (including atomic org + owner writeBatch).',
     ],
