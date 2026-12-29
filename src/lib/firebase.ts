@@ -55,7 +55,7 @@ if (useEmulators) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'roarcoffee.vn@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'taminhnghia.com@gmail.com';
 
 async function testConnection() {
   if (useEmulators) return;

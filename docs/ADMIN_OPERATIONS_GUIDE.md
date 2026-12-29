@@ -1,7 +1,7 @@
 # Admin Operations Guide — VietSource Global (`V5.9`)
 
 ## Access & Privilege Model
-- **Bootstrapped Super Admin**: `roarcoffee.vn@gmail.com` (**verified email required** — enforced in both `AuthContext.tsx` and `firestore.rules` `isBootstrappedAdmin()`).
+- **Bootstrapped Super Admin**: `taminhnghia.com@gmail.com` (**verified email required** — enforced in both `AuthContext.tsx` and `firestore.rules` `isBootstrappedAdmin()`).
 - **Additional Admins**: Must be explicitly granted by creating `/admins/{uid}` (verified email required). Never allow client self-promotion to `admin`.
 - **Workspace Entry**: Visit `/?page=workspace` (enforces `noindex, nofollow`), sign in, and explicitly select the **Admin** tab.
 

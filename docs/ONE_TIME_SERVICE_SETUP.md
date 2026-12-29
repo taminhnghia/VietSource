@@ -10,7 +10,7 @@
 ### Step 1 — Core Free Infrastructure (Verify Once · $0/month)
 | # | Service | Official URL | Account / Setup | Env Vars | Verification | Rollback |
 |---|---------|--------------|-----------------|----------|--------------|----------|
-| 1 | Firebase Auth (Google OAuth) | https://console.firebase.google.com | Confirm `vietsource.vercel.app` (and custom domain) in Authorized Domains; keep email verification enforced | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` | Sign in with `roarcoffee.vn@gmail.com` | Remove new domain from allowlist |
+| 1 | Firebase Auth (Google OAuth) | https://console.firebase.google.com | Confirm `vietsource.vercel.app` (and custom domain) in Authorized Domains; keep email verification enforced | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` | Sign in with `taminhnghia.com@gmail.com` | Remove new domain from allowlist |
 | 2 | Cloud Firestore | https://console.firebase.google.com | Confirm DB `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692` has latest `firestore.rules` | `VITE_FIREBASE_FIRESTORE_DB_ID` | Admin CMS & Pilot Feedback read/write | Re-deploy previous rules revision |
 | 3 | Vercel CDN & Hosting | https://vercel.com/dashboard | Keep `main` auto-deploy enabled; attach custom domain + HTTPS | `APP_URL`, `APP_ENV=demo` | `GET /api/health` returns HTTP `200` | Promote previous Vercel deployment |
 | 4 | Maps (Free Tiles) | https://leafletjs.com | No key required (optional Google Maps only if needed later) | Optional: `VITE_GOOGLE_MAPS_API_KEY` | Industrial clusters map renders | Leave env unset |

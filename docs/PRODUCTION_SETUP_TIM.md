@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-25  
 **Current Release Candidate:** `v4.8.0` / `v5.9.0-rc.1`  
-**Owner:** TIM (`roarcoffee.vn@gmail.com`)  
+**Owner:** TIM (`taminhnghia.com@gmail.com`)  
 **Security Rule:** Never paste real API keys, service-account JSONs, webhook secrets, or passwords into Git or chat. Configure secrets strictly inside Vercel Environment Variables, Firebase Console, or GitHub Actions Secrets.
 
 This guide groups all **21 platform services and operational items** into four progressive stages so you never pay for external services before they are actually required. For the consolidated **single one-time setup session** mapped directly to the 19 `src/lib/serviceAdapters.ts` adapters, see [`docs/ONE_TIME_SERVICE_SETUP.md`](ONE_TIME_SERVICE_SETUP.md).
@@ -17,7 +17,7 @@ This guide groups all **21 platform services and operational items** into four p
 | 2 | **Vercel Hosting & Serverless API** | Hobby (Free) | `VITE_APP_ENV=demo` (or `production` with sandbox flags), `AI_ENABLED=false`, `AI_ALLOW_ANONYMOUS=false` | Confirm production branch is `main`, auto-deploy is active, and verify `/api/health` and `/api/version` match `4.8.0` / `v5.9.0-rc.1`. |
 | 3 | **Firebase Hosting / Auth / Google Sign-In** | Spark (Free) | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Verify `vietsource.vercel.app` is listed under Firebase Authentication → Settings → Authorized domains. Keep email verification enforced. |
 | 4 | **Cloud Firestore Database** | Spark (Free) | Database ID: `ai-studio-38773f09-3cdd-45e9-9c23-ba55bd09a692` | Confirm deployed `firestore.rules` and `firestore.indexes.json` match the latest `main` branch. |
-| 5 | **Super Admin Account** | Included | `roarcoffee.vn@gmail.com` (verified) | Keep Google 2FA / passkey enabled on `roarcoffee.vn@gmail.com`. |
+| 5 | **Super Admin Account** | Included | `taminhnghia.com@gmail.com` (verified) | Keep Google 2FA / passkey enabled on `taminhnghia.com@gmail.com`. |
 | 6 | **SEO, PWA & Static Assets** | Included | `public/robots.txt`, `public/sitemap.xml`, `manifest.webmanifest`, `sw.js` | Verify custom domain redirects cleanly to HTTPS once attached. |
 
 ---
@@ -67,4 +67,4 @@ This guide groups all **21 platform services and operational items** into four p
    - `"aiAuthRequired": true`
    - `"paymentsMode": "sandbox_disabled"`
 3. `POST https://vietsource.vercel.app/api/ai/sourcing` returns HTTP `503` (`AI_DISABLED_DEMO`).
-4. Sign in as `roarcoffee.vn@gmail.com` → confirm **Platform Admin CMS** and **Pilot Feedback** load cleanly and show honest `Unavailable` markers for unauthorized/empty metrics.
+4. Sign in as `taminhnghia.com@gmail.com` → confirm **Platform Admin CMS** and **Pilot Feedback** load cleanly and show honest `Unavailable` markers for unauthorized/empty metrics.

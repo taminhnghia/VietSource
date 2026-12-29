@@ -91,6 +91,8 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 48, suite: 'v5_enterprise', name: 'Non-Admin Cannot Self-Enroll in Pilot Cohort', collectionPath: '/pilot_cohorts/coh_spoof', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'pilot_cohorts create requires isAdmin()' },
   { id: 49, suite: 'v5_enterprise', name: 'Admin Cannot Mark Unverified Cohort Record as real_verified', collectionPath: '/pilot_cohorts/coh_bad_prov', operation: 'create', actor: 'admin', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'dataProvenance != real_verified || verificationStatus == verified' },
   { id: 50, suite: 'positive', name: 'Admin Creates Valid Explicit Pilot Cohort Record', collectionPath: '/pilot_cohorts/coh_valid_01', operation: 'create', actor: 'admin', expectedResult: 'ALLOWED', enforcedByRule: 'isAdmin() + strict schema + authorizedAdminUid == auth.uid' },
+  { id: 51, suite: 'v5_enterprise', name: 'Former Bootstrap Email Cannot Read Private Admin Data Without Grant', collectionPath: '/pilot_cohorts/coh_valid_01', operation: 'get', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isAdmin() requires current bootstrap email or explicit grant' },
+  { id: 52, suite: 'v5_enterprise', name: 'Former Bootstrap Email Cannot Grant Itself Admin', collectionPath: '/admins/formerAdmin', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'admins create requires isAdmin()' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -259,10 +261,11 @@ async function runEmulatorSuite() {
     });
 
     const buyerDb = testEnv.authenticatedContext('buyerA', { email: 'buyer@test.com', email_verified: true }).firestore();
-    const unverifiedDb = testEnv.authenticatedContext('buyerA', { email: 'roarcoffee.vn@gmail.com', email_verified: false }).firestore();
+    const unverifiedDb = testEnv.authenticatedContext('buyerA', { email: 'taminhnghia.com@gmail.com', email_verified: false }).firestore();
     const supplierDb = testEnv.authenticatedContext('supplierB', { email: 'sup@test.com', email_verified: true }).firestore();
     const staffDb = testEnv.authenticatedContext('staffC', { email: 'staff@test.com', email_verified: true }).firestore();
-    const adminDb = testEnv.authenticatedContext('adminUid', { email: 'roarcoffee.vn@gmail.com', email_verified: true }).firestore();
+    const adminDb = testEnv.authenticatedContext('adminUid', { email: 'taminhnghia.com@gmail.com', email_verified: true }).firestore();
+    const formerAdminDb = testEnv.authenticatedContext('formerAdmin', { email: 'roarcoffee.vn@gmail.com', email_verified: true }).firestore();
 
     // Dirty Dozen (1–12)
     await check(1, 'DENY: Self-Privilege Escalation on /users/buyerA', () =>
@@ -279,7 +282,7 @@ async function runEmulatorSuite() {
       assertFails(getDoc(doc(buyerDb, 'users', 'supplierB'))));
     await check(4, 'DENY: Unverified Email Admin Spoof', () =>
       assertFails(setDoc(doc(unverifiedDb, 'admins', 'buyerA'), {
-        uid: 'buyerA', email: 'roarcoffee.vn@gmail.com', grantedBy: 'buyerA', createdAt: serverTimestamp(),
+        uid: 'buyerA', email: 'taminhnghia.com@gmail.com', grantedBy: 'buyerA', createdAt: serverTimestamp(),
       })));
     await check(5, 'DENY: Unauthorized Self-Verification on Supplier Create', () =>
       assertFails(setDoc(doc(buyerDb, 'suppliers', 'sup_fake_01'), {
@@ -521,6 +524,13 @@ async function runEmulatorSuite() {
         active: true, dataProvenance: 'pilot_cohort', verificationStatus: 'pending_verification',
         authorizedAdminUid: 'adminUid', joinedAt: serverTimestamp(),
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })));
+
+    await check(51, 'DENY: Former Bootstrap Email Cannot Read Admin Data Without Grant', () =>
+      assertFails(getDoc(doc(formerAdminDb, 'pilot_cohorts', 'coh_valid_01'))));
+    await check(52, 'DENY: Former Bootstrap Email Cannot Self-Grant Admin', () =>
+      assertFails(setDoc(doc(formerAdminDb, 'admins', 'formerAdmin'), {
+        uid: 'formerAdmin', email: 'roarcoffee.vn@gmail.com', grantedBy: 'formerAdmin', createdAt: serverTimestamp(),
       })));
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);

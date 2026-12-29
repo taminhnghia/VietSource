@@ -537,7 +537,7 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await signInViaEmulatorPopup(
       context,
       page,
-      'roarcoffee.vn@gmail.com',
+      'taminhnghia.com@gmail.com',
       'VietSource Super Admin',
     );
 
@@ -596,6 +596,30 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
       )
       .toBeTruthy();
 
+    await signOutFromWorkspace(page);
+  });
+
+  test('4b. Former bootstrap account with a stale admin profile has no Platform Admin CMS access', async ({ context, page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const former = await ensureVerifiedEmulatorGoogleAccount('roarcoffee.vn@gmail.com', 'Former Bootstrap User');
+    await seedFirestoreDocAdmin('users', former.localId, {
+      uid: { stringValue: former.localId },
+      displayName: { stringValue: 'Legacy Admin Profile' },
+      email: { stringValue: 'roarcoffee.vn@gmail.com' },
+      companyName: { stringValue: '' },
+      country: { stringValue: 'Vietnam' },
+      phone: { stringValue: '' },
+      role: { stringValue: 'admin' },
+      supplierId: { stringValue: '' },
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await page.goto(`${BASE_URL}/?page=workspace&lang=en`, { waitUntil: 'domcontentloaded' });
+    await waitForAppReady(page, 'workspace');
+    await signInViaEmulatorPopup(context, page, 'roarcoffee.vn@gmail.com', 'Former Bootstrap User');
+    await expect(page.locator('aside').getByText('Legacy Admin Profile', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('aside nav').getByRole('button', { name: /^Platform Admin CMS(?:\s+\d+)?$/i })).toHaveCount(0);
+    expect(await getFirestoreDocAsUser('suppliers', 'sup_e2e_1', former.idToken)).toBe(403);
     await signOutFromWorkspace(page);
   });
 
