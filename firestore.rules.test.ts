@@ -259,10 +259,10 @@ async function runEmulatorSuite() {
     });
 
     const buyerDb = testEnv.authenticatedContext('buyerA', { email: 'buyer@test.com', email_verified: true }).firestore();
-    const unverifiedDb = testEnv.authenticatedContext('buyerA', { email: 'roarcoffee.vn@gmail.com', email_verified: false }).firestore();
+    const unverifiedDb = testEnv.authenticatedContext('buyerA', { email: 'taminhnghia.com@gmail.com', email_verified: false }).firestore();
     const supplierDb = testEnv.authenticatedContext('supplierB', { email: 'sup@test.com', email_verified: true }).firestore();
     const staffDb = testEnv.authenticatedContext('staffC', { email: 'staff@test.com', email_verified: true }).firestore();
-    const adminDb = testEnv.authenticatedContext('adminUid', { email: 'roarcoffee.vn@gmail.com', email_verified: true }).firestore();
+    const adminDb = testEnv.authenticatedContext('adminUid', { email: 'taminhnghia.com@gmail.com', email_verified: true }).firestore();
 
     // Dirty Dozen (1–12)
     await check(1, 'DENY: Self-Privilege Escalation on /users/buyerA', () =>
@@ -279,7 +279,7 @@ async function runEmulatorSuite() {
       assertFails(getDoc(doc(buyerDb, 'users', 'supplierB'))));
     await check(4, 'DENY: Unverified Email Admin Spoof', () =>
       assertFails(setDoc(doc(unverifiedDb, 'admins', 'buyerA'), {
-        uid: 'buyerA', email: 'roarcoffee.vn@gmail.com', grantedBy: 'buyerA', createdAt: serverTimestamp(),
+        uid: 'buyerA', email: 'taminhnghia.com@gmail.com', grantedBy: 'buyerA', createdAt: serverTimestamp(),
       })));
     await check(5, 'DENY: Unauthorized Self-Verification on Supplier Create', () =>
       assertFails(setDoc(doc(buyerDb, 'suppliers', 'sup_fake_01'), {
