@@ -19,6 +19,7 @@ jobs:
         node: ['22', '24']
     env:
       AI_ENABLED: 'false'
+      PAYOS_ENABLED: 'false'
       REAL_PAYMENTS_ENABLED: 'false'
       REAL_ESCROW_ENABLED: 'false'
       REAL_FACTORING_ENABLED: 'false'

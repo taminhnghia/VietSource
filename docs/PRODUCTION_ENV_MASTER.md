@@ -1,6 +1,6 @@
-# VietSource Global — Production Environment Variable Master (SMP15)
+# VietSource Global — Production Environment Variable Master (SMP16)
 
-Canonical templates: [`.env.example`](../.env.example) and Vercel bulk-import file [`.env.supabase.vercel.example`](../.env.supabase.vercel.example). **Never commit real credentials or prefix private secrets (`service_role`, `sb_secret_*`) with `VITE_`.**
+Canonical templates: [`.env.example`](../.env.example) and Vercel bulk-import file [`.env.supabase.vercel.example`](../.env.supabase.vercel.example) (explicitly un-ignored in `.gitignore` via `!.env.supabase.vercel.example`). **Never commit real credentials or prefix private secrets (`service_role`, `sb_secret_*`) with `VITE_`.**
 
 ## Server-Side Only Variables
 - **Runtime & Domain**: `APP_URL`, `APP_ENV`, `APP_RUNTIME_MODE` (`demo` default; `production` only for clean Prod DB), `PRIMARY_DOMAIN`, `DNS_PROVIDER`

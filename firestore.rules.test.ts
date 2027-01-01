@@ -91,6 +91,7 @@ export const SECURITY_TEST_CATALOG: SecurityTestCase[] = [
   { id: 48, suite: 'v5_enterprise', name: 'Non-Admin Cannot Self-Enroll in Pilot Cohort', collectionPath: '/pilot_cohorts/coh_spoof', operation: 'create', actor: 'buyerA', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'pilot_cohorts create requires isAdmin()' },
   { id: 49, suite: 'v5_enterprise', name: 'Admin Cannot Mark Unverified Cohort Record as real_verified', collectionPath: '/pilot_cohorts/coh_bad_prov', operation: 'create', actor: 'admin', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'dataProvenance != real_verified || verificationStatus == verified' },
   { id: 50, suite: 'positive', name: 'Admin Creates Valid Explicit Pilot Cohort Record', collectionPath: '/pilot_cohorts/coh_valid_01', operation: 'create', actor: 'admin', expectedResult: 'ALLOWED', enforcedByRule: 'isAdmin() + strict schema + authorizedAdminUid == auth.uid' },
+  { id: 51, suite: 'v5_enterprise', name: 'Former Bootstrap Email Without Admin Grant Denied Admin Access', collectionPath: '/pilot_cohorts/coh_roar', operation: 'get', actor: 'unauth', expectedResult: 'PERMISSION_DENIED', enforcedByRule: 'isBootstrappedAdmin() accepts only taminhnghia.com@gmail.com; no implicit privilege for former email' },
 ];
 
 export const TOTAL_SECURITY_SCENARIOS = SECURITY_TEST_CATALOG.length;
@@ -263,6 +264,7 @@ async function runEmulatorSuite() {
     const supplierDb = testEnv.authenticatedContext('supplierB', { email: 'sup@test.com', email_verified: true }).firestore();
     const staffDb = testEnv.authenticatedContext('staffC', { email: 'staff@test.com', email_verified: true }).firestore();
     const adminDb = testEnv.authenticatedContext('adminUid', { email: 'taminhnghia.com@gmail.com', email_verified: true }).firestore();
+    const formerAdminDb = testEnv.authenticatedContext('formerAdminUid', { email: 'roarcoffee.vn@gmail.com', email_verified: true }).firestore();
 
     // Dirty Dozen (1–12)
     await check(1, 'DENY: Self-Privilege Escalation on /users/buyerA', () =>
@@ -522,6 +524,13 @@ async function runEmulatorSuite() {
         authorizedAdminUid: 'adminUid', joinedAt: serverTimestamp(),
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       })));
+    await check(51, 'DENY: Former Bootstrap Email Without Admin Grant Cannot Read pilot_cohorts or Verify Supplier', async () => {
+      await assertFails(getDoc(doc(formerAdminDb, 'pilot_cohorts', 'coh_roar')));
+      await assertFails(updateDoc(doc(formerAdminDb, 'suppliers', 'sup_b'), {
+        status: 'verified',
+        updatedAt: serverTimestamp(),
+      }));
+    });
 
     console.log(`\nEmulator Rules Test Results: ${passed.length}/${TOTAL_SECURITY_SCENARIOS} PASSED, ${failed.length} FAILED`);
     for (const f of failed) {

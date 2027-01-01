@@ -279,3 +279,45 @@ describe('SMP15 — Static Migration, RLS, Health & Env Audits', () => {
     expect(payload.supabaseRegion).toBe('ap-southeast-1');
   });
 });
+
+describe('SMP16 — CI Closure, Fixture Alignment & RLS Hardening Regressions', () => {
+  it('keeps .env.supabase.vercel.example explicitly un-ignored in .gitignore', () => {
+    const gitignore = readFileSync(resolve('.gitignore'), 'utf8');
+    const lines = gitignore.split(/\r?\n/).map((l) => l.trim());
+    const wildcardIdx = lines.indexOf('.env*');
+    const exampleIdx = lines.indexOf('!.env.example');
+    const supabaseExampleIdx = lines.indexOf('!.env.supabase.vercel.example');
+    expect(wildcardIdx).toBeGreaterThanOrEqual(0);
+    expect(exampleIdx).toBeGreaterThan(wildcardIdx);
+    expect(supabaseExampleIdx).toBeGreaterThan(wildcardIdx);
+  });
+
+  it('aligns Super Admin fixtures to taminhnghia.com@gmail.com and keeps former-admin denial tests', () => {
+    const rules = readFileSync(resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('taminhnghia.com@gmail.com');
+    expect(rules.toLowerCase()).not.toContain('roarcoffee.vn@gmail.com');
+
+    const rulesTest = readFileSync(resolve('firestore.rules.test.ts'), 'utf8');
+    expect(rulesTest).toContain("email: 'taminhnghia.com@gmail.com', email_verified: true");
+    expect(rulesTest).toContain('Former Bootstrap Email Without Admin Grant');
+    expect(rulesTest).toContain("formerAdminDb = testEnv.authenticatedContext('formerAdminUid', { email: 'roarcoffee.vn@gmail.com'");
+
+    const bizTest = readFileSync(resolve('tests/integration/business-acceptance.ts'), 'utf8');
+    expect(bizTest).toContain("adminDb = testEnv.authenticatedContext('adminOps', { email: 'taminhnghia.com@gmail.com'");
+    expect(bizTest).toContain("formerAdminDb = testEnv.authenticatedContext('formerAdminOps', { email: 'roarcoffee.vn@gmail.com'");
+
+    const e2eAuth = readFileSync(resolve('tests/e2e-auth/authenticated-workflows.spec.ts'), 'utf8');
+    expect(e2eAuth).toContain("'taminhnghia.com@gmail.com'");
+    expect(e2eAuth.toLowerCase()).not.toContain('roarcoffee.vn@gmail.com');
+  });
+
+  it('enforces tightened RLS policies for RFQs, group buys, org member invite acceptance, and private storage delete', () => {
+    const sql = readFileSync(resolve('supabase/migrations/20261229000001_vietsource_schema_and_rls.sql'), 'utf8');
+    expect(sql).toContain("CREATE POLICY rfqs_select ON public.rfqs FOR SELECT USING (status = 'open' OR buyer_uid = public.current_uid_text() OR public.is_admin());");
+    expect(sql).toContain("CREATE POLICY group_buys_select ON public.group_buys FOR SELECT USING (status IN ('open', 'moq_reached') OR creator_uid = public.current_uid_text() OR public.is_admin());");
+    expect(sql).toContain("AND role <> 'owner'");
+    expect(sql).toContain('CREATE POLICY storage_trade_docs_delete ON storage.objects FOR DELETE');
+    expect(sql).toContain('CREATE POLICY storage_compliance_delete ON storage.objects FOR DELETE');
+  });
+});
+

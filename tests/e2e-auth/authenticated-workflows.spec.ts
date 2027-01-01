@@ -537,7 +537,7 @@ test.describe.serial('Authenticated Browser UI Workflows (Firebase Emulators)', 
     await signInViaEmulatorPopup(
       context,
       page,
-      'roarcoffee.vn@gmail.com',
+      'taminhnghia.com@gmail.com',
       'VietSource Super Admin',
     );
 

@@ -1128,7 +1128,7 @@ CREATE POLICY products_write ON public.products FOR INSERT WITH CHECK (public.is
 CREATE POLICY products_update ON public.products FOR UPDATE USING (supplier_owner_uid = public.current_uid_text() OR public.is_admin());
 CREATE POLICY products_delete ON public.products FOR DELETE USING (supplier_owner_uid = public.current_uid_text() OR public.is_admin());
 
-CREATE POLICY rfqs_select ON public.rfqs FOR SELECT USING (true);
+CREATE POLICY rfqs_select ON public.rfqs FOR SELECT USING (status = 'open' OR buyer_uid = public.current_uid_text() OR public.is_admin());
 CREATE POLICY rfqs_insert ON public.rfqs FOR INSERT WITH CHECK (public.is_verified_user() AND buyer_uid = public.current_uid_text());
 CREATE POLICY rfqs_update ON public.rfqs FOR UPDATE USING (buyer_uid = public.current_uid_text() OR public.is_admin());
 CREATE POLICY rfqs_delete ON public.rfqs FOR DELETE USING (buyer_uid = public.current_uid_text() OR public.is_admin());
@@ -1178,7 +1178,7 @@ CREATE POLICY factory_tours_party ON public.factory_tours FOR ALL
   USING (buyer_uid = public.current_uid_text() OR supplier_owner_uid = public.current_uid_text() OR public.is_admin())
   WITH CHECK (public.is_verified_user() AND (buyer_uid = public.current_uid_text() OR supplier_owner_uid = public.current_uid_text() OR public.is_admin()));
 
-CREATE POLICY group_buys_select ON public.group_buys FOR SELECT USING (true);
+CREATE POLICY group_buys_select ON public.group_buys FOR SELECT USING (status IN ('open', 'moq_reached') OR creator_uid = public.current_uid_text() OR public.is_admin());
 CREATE POLICY group_buys_write ON public.group_buys FOR INSERT WITH CHECK (public.is_verified_user() AND creator_uid = public.current_uid_text());
 CREATE POLICY group_buys_update ON public.group_buys FOR UPDATE USING (creator_uid = public.current_uid_text() OR public.is_admin());
 
@@ -1276,6 +1276,16 @@ CREATE POLICY org_members_update ON public.organization_members FOR UPDATE USING
   public.is_org_owner(org_id)
   OR public.is_admin()
   OR (public.is_verified_user() AND lower(email) = public.current_verified_email() AND status = 'invited')
+) WITH CHECK (
+  public.is_org_owner(org_id)
+  OR public.is_admin()
+  OR (
+    public.is_verified_user()
+    AND lower(email) = public.current_verified_email()
+    AND member_uid = public.current_uid_text()
+    AND status = 'active'
+    AND role <> 'owner'
+  )
 );
 
 CREATE POLICY reqs_select ON public.procurement_requisitions FOR SELECT USING (public.is_org_member(org_id) OR requester_uid = public.current_uid_text() OR public.is_admin());
@@ -1335,6 +1345,9 @@ CREATE POLICY storage_trade_docs_read ON storage.objects FOR SELECT USING (
 CREATE POLICY storage_trade_docs_write ON storage.objects FOR INSERT WITH CHECK (
   bucket_id = 'trade-documents' AND public.is_verified_user() AND (storage.foldername(name))[1] = auth.uid()::text
 );
+CREATE POLICY storage_trade_docs_delete ON storage.objects FOR DELETE USING (
+  bucket_id = 'trade-documents' AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
+);
 
 -- compliance-vault (private): owner folder or admin only
 CREATE POLICY storage_compliance_read ON storage.objects FOR SELECT USING (
@@ -1342,4 +1355,7 @@ CREATE POLICY storage_compliance_read ON storage.objects FOR SELECT USING (
 );
 CREATE POLICY storage_compliance_write ON storage.objects FOR INSERT WITH CHECK (
   bucket_id = 'compliance-vault' AND public.is_verified_user() AND (storage.foldername(name))[1] = auth.uid()::text
+);
+CREATE POLICY storage_compliance_delete ON storage.objects FOR DELETE USING (
+  bucket_id = 'compliance-vault' AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
 );
